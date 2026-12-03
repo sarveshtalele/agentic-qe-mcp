@@ -89,12 +89,14 @@ Claude Code sets `CLAUDE_PROJECT_DIR` for stdio servers, so the server works on 
 Run this in the project you want to test:
 
 ```bash
-claude mcp add --scope local --transport stdio --env AGENTIC_QE_MCP_SCOPE=local agentic-qe -- node /ABS/PATH/agentic-qe-mcp/build/index.js
+claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- node /ABS/PATH/agentic-qe-mcp/build/index.js
 ```
+
+Keep an option such as `--transport stdio` between `--env` and the server name: otherwise the CLI reads the name as another `KEY=value` pair and refuses it.
 
 ### Project scope (shared with the team through git)
 
-Run the same command with `--scope project`, or commit this `.mcp.json` at the repository root:
+Run the same command with `--scope project` (and `AGENTIC_QE_MCP_SCOPE=project`), or commit this `.mcp.json` at the repository root:
 
 ```json
 {
@@ -115,7 +117,7 @@ Run the same command with `--scope project`, or commit this `.mcp.json` at the r
 ### User scope (you, in every project)
 
 ```bash
-claude mcp add --scope user --transport stdio --env AGENTIC_QE_MCP_SCOPE=user agentic-qe -- node /ABS/PATH/agentic-qe-mcp/build/index.js
+claude mcp add --scope user --env AGENTIC_QE_MCP_SCOPE=user --transport stdio agentic-qe -- node /ABS/PATH/agentic-qe-mcp/build/index.js
 ```
 
 ### settings.json
