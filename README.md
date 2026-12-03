@@ -19,7 +19,7 @@ Your AI assistant writes the requirements, plan, test cases, test code and revie
 | Skills | 11 plugin skills through the MCP skills extension |
 | Outputs | `qe-output/<app>/NN-phase/<doc>.json` + `.md`, ledger, coverage map, per-run progress log |
 | Runners | node --test, Vitest, Jest, Playwright, pytest, Maven, Gradle, dotnet test |
-| Requires | Node.js 20 or later |
+| Requires | Node.js 22 or later, on macOS, Windows or Linux |
 
 ## Contents
 
@@ -63,6 +63,14 @@ cd agentic-qe-mcp && npm install
 ```
 
 `npm install` builds the server (`prepare` runs `tsc`). The entry point is `build/index.js`. In the examples below, replace `/ABS/PATH/agentic-qe-mcp` with the folder you cloned into.
+
+### Windows
+
+The server runs the same on Windows, macOS and Linux (CI tests all three). On Windows:
+
+- Use the full path to `build\index.js` in the commands below, for example `node C:\Users\you\agentic-qe-mcp\build\index.js`. In JSON and TOML, write it with forward slashes (`C:/Users/you/agentic-qe-mcp/build/index.js`) or doubled backslashes.
+- `claude mcp add` and `codex mcp add` work the same in PowerShell.
+- pytest runs as `python -m pytest`. Maven and Gradle run through their `.cmd`/`.bat` files.
 
 Check it:
 

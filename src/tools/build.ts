@@ -39,26 +39,52 @@ function checkTestFile(root: string, f: { path: string; content: string; caseIds
 }
 
 type Runner = "node-test" | "vitest" | "jest" | "playwright" | "pytest" | "maven" | "gradle" | "dotnet";
-/** argv (no shell) and extra environment per runner; every one writes JUnit XML (TRX for dotnet) under results/. */
-function commandFor(runner: Runner, files: string[]): { cmd: string; args: string[]; env: Record<string, string> } {
+const WIN = process.platform === "win32";
+
+/**
+ * The JavaScript entry of a package's bin in the repository's own node_modules, run with this Node. Same on macOS,
+ * Linux and Windows: no npx, no .cmd shim, no shell (SPEC-064).
+ */
+export function localBin(root: string, pkg: string, bin: string): string {
+  const dir = join(root, "node_modules", ...pkg.split("/"));
+  let manifest: any;
+  try { manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf-8")); }
+  catch { return fail(`${pkg} is not installed in the repository: run its install (npm install) first`); }
+  const rel = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.[bin];
+  if (!rel) fail(`${pkg} has no "${bin}" command`);
+  return join(dir, rel);
+}
+
+/** argv and extra environment per runner; every one writes JUnit XML (TRX for dotnet) under results/. */
+function commandFor(runner: Runner, files: string[], root: string): { cmd: string; args: string[]; env: Record<string, string> } {
+  const node = (pkg: string, bin: string, args: string[]) => ({ cmd: process.execPath, args: [localBin(root, pkg, bin), ...args] });
   switch (runner) {
     case "node-test": return { cmd: process.execPath, args: ["--test", "--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit", "--test-reporter-destination=results/node-test.xml", ...files], env: {} };
-    case "vitest": return { cmd: "npx", args: ["--no-install", "vitest", "run", "--reporter=default", "--reporter=junit", "--outputFile.junit=results/vitest.xml", ...files], env: {} };
-    case "jest": return { cmd: "npx", args: ["--no-install", "jest", "--ci", "--reporters=default", "--reporters=jest-junit", ...files], env: { JEST_JUNIT_OUTPUT_DIR: "results", JEST_JUNIT_OUTPUT_NAME: "jest.xml" } };
-    case "playwright": return { cmd: "npx", args: ["--no-install", "playwright", "test", "--reporter=list,junit", ...files], env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: "results/playwright.xml" } };
-    case "pytest": return { cmd: "python3", args: ["-m", "pytest", "--junitxml=results/pytest.xml", ...files], env: {} };
-    case "maven": return { cmd: "mvn", args: ["-q", "test"], env: {} };
-    case "gradle": return { cmd: existsSync("gradlew") ? "./gradlew" : "gradle", args: ["test"], env: {} };
+    case "vitest": return { ...node("vitest", "vitest", ["run", "--reporter=default", "--reporter=junit", "--outputFile.junit=results/vitest.xml", ...files]), env: {} };
+    case "jest": return { ...node("jest", "jest", ["--ci", "--reporters=default", "--reporters=jest-junit", ...files]), env: { JEST_JUNIT_OUTPUT_DIR: "results", JEST_JUNIT_OUTPUT_NAME: "jest.xml" } };
+    case "playwright": return { ...node("@playwright/test", "playwright", ["test", "--reporter=list,junit", ...files]), env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: "results/playwright.xml" } };
+    case "pytest": return { cmd: WIN ? "python" : "python3", args: ["-m", "pytest", "--junitxml=results/pytest.xml", ...files], env: {} };
+    case "maven": return { cmd: WIN ? "mvn.cmd" : "mvn", args: ["-q", "test"], env: {} };
+    case "gradle": return { cmd: existsSync(join(root, WIN ? "gradlew.bat" : "gradlew")) ? join(root, WIN ? "gradlew.bat" : "gradlew") : WIN ? "gradle.bat" : "gradle", args: ["test"], env: {} };
     case "dotnet": return { cmd: "dotnet", args: ["test", "--logger", "trx;LogFileName=dotnet.trx", "--results-directory", "results"], env: {} };
   }
 }
+
+/**
+ * Windows runs .cmd and .bat files only through cmd.exe. That needs a shell, so every argument must be plain (no
+ * spaces or shell characters); the runners above pass only fixed words there.
+ */
+const needsShell = (cmd: string) => WIN && /\.(cmd|bat)$/i.test(cmd);
+const SAFE_ARG = /^[\w@%+=:,./\\-]+$/;
 
 function run(root: string, cmd: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<{ code: number | null; out: string; ms: number; timedOut: boolean }> {
   return new Promise((done) => {
     const t0 = Date.now(); let out = "", timedOut = false;
     // a parent node --test sets NODE_TEST_CONTEXT, which turns the child's reporters off: the run must stand alone
     const { NODE_TEST_CONTEXT: _, ...base } = process.env;
-    const child = spawn(cmd, args, { cwd: root, env: { ...base, CI: "1", ...env }, shell: false, stdio: ["ignore", "pipe", "pipe"] });
+    const shell = needsShell(cmd);
+    if (shell && ![cmd, ...args].every((x) => SAFE_ARG.test(x))) return done({ code: null, out: "refused: an argument has spaces or shell characters, which cmd.exe would interpret", ms: 0, timedOut: false });
+    const child = spawn(shell ? `"${cmd}"` : cmd, args, { cwd: root, env: { ...base, CI: "1", ...env }, shell, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     const keep = (b: Buffer) => { out = (out + b.toString()).slice(-200_000); };
     child.stdout.on("data", keep); child.stderr.on("data", keep);
     const timer = setTimeout(() => { timedOut = true; child.kill("SIGTERM"); }, timeoutMs);
@@ -97,6 +123,7 @@ export function registerBuild(server: McpServer) {
     outputSchema: ToolOut, annotations: WRITE_ONCE
   }, guarded("qe_tests_save", async ({ app, root: r, mode, files }, ctx) => {
     const root = resolveRoot(r); checkApp(app);
+    files = files.map((f) => ({ ...f, path: f.path.replace(/\\/g, "/") })); // one path form on every OS, so the manifest matches
     requireGate(root, app, mode === "heal" ? 4 : 3, `qe_tests_save mode ${mode}`);
     const designed = new Set<string>((readDoc(root, app, "design", "test_cases")?.cases ?? []).map((k: any) => k.id));
     const manifest: any[] = readDoc(root, app, "generation", "manifest")?.files ?? [];
@@ -145,8 +172,8 @@ export function registerBuild(server: McpServer) {
     const perFile = !["maven", "gradle", "dotnet"].includes(runner);
     const list = perFile ? (files.length ? files : manifest.map((m) => m.path)) : [];
     for (const f of list) { if (f.startsWith("-")) fail(`${f}: a file name cannot start with -`); inside(root, f); if (!existsSync(join(root, f))) fail(`${f} does not exist`); }
-    const { cmd, args, env } = commandFor(runner as Runner, list);
-    const shown = [cmd === process.execPath ? "node" : cmd, ...args].join(" ");
+    const { cmd, args, env } = commandFor(runner as Runner, list, root);
+    const shown = [cmd === process.execPath ? "node" : cmd, ...args.map((a) => (a.startsWith(root) ? relOf(root, a) : a))].join(" ");
     const { answer, pending } = ask(ctx, "execute", `Run this command in ${root}?\n\n  ${shown}${Object.keys(env).length ? `\n  env: ${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ")}` : ""}\n\nTimeout ${timeoutSec}s. Writes results/ and ${phaseRel(app, "execution")}/summary.json and .md.`, ConsentForm);
     if (pending) return pending;
     if (!answer!.consent) return done({ ok: false, app, message: "The person did not consent: nothing was run.", files: [] });

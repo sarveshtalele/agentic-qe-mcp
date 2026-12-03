@@ -180,7 +180,7 @@ export function registerLifecycle(server: McpServer) {
     const git = (() => { try { return execFileSync("git", ["--version"], { encoding: "utf-8" }).trim(); } catch { return null; } })();
     const major = Number(process.versions.node.split(".")[0]);
     const checks = [
-      { check: "Node.js >= 20", ok: major >= 20, detail: process.versions.node },
+      { check: "Node.js >= 22", ok: major >= 22, detail: process.versions.node },
       { check: "server", ok: true, detail: `agentic-qe-mcp ${VERSION}` },
       { check: "root", ok: true, detail: root },
       { check: "git", ok: !!git, detail: git ?? "not found (source_commit will read none)" },

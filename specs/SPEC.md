@@ -127,6 +127,7 @@ Every requirement below has an id (`SPEC-NNN`). The tests in `test/` name the id
 - **SPEC-063** Audit: every call on a run is logged as in SPEC-026, including refused calls and calls waiting for the person.
 
 ### Distribution
+- **SPEC-064** The server runs the same on macOS, Windows and Linux with Node.js 22 or later. JavaScript runners are started as `node <package bin>` from the repository's own `node_modules` (no npx, no .cmd shims). `python` replaces `python3` on Windows. Windows `.cmd`/`.bat` runners (Maven, Gradle) go through cmd.exe only when every argument is a plain word. Saved paths use forward slashes. npm scripts use no shell-specific commands. CI runs the tests on all three systems.
 - **SPEC-060** `npm run build` produces `build/index.js` with a shebang, and `bin.agentic-qe-mcp` points at it. The README documents installing at local, project and user scope in Claude Code, and in Codex and VS Code.
 
 ## 3. Out of scope for v1

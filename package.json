@@ -16,11 +16,11 @@
     "assets"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
-    "build": "tsc && chmod 755 build/index.js",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "build": "tsc && node -e \"require('fs').chmodSync('build/index.js',0o755)\"",
+    "test": "npm run build && node --test \"test/*.test.mjs\"",
     "start": "node build/index.js",
     "test:e2e": "npm run build && playwright test",
     "prepare": "npm run build",
