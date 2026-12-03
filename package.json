@@ -1,0 +1,35 @@
+{
+  "name": "agentic-qe-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.6.7"
+  },
+  "description": "MCP server for the agentic-qe gated QE lifecycle: requirements, plan, design, generated tests, execution, traceability and release sign-off, every output as JSON and Markdown",
+  "bin": {
+    "agentic-qe-mcp": "build/index.js"
+  },
+  "files": [
+    "build",
+    "assets"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc && chmod 755 build/index.js",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "start": "node build/index.js",
+    "test:e2e": "npm run build && playwright test",
+    "prepare": "npm run build",
+    "docs": "npm run build && node scripts/tools-doc.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

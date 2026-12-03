@@ -1,0 +1,8 @@
+# Created 2026-12-03 22:13 IST by agentic-qe-mcp 0.1.0.
+node_modules/
+build/
+# end-to-end runs against copies of real repositories
+.e2e/
+results/
+playwright-report/
+test-results/

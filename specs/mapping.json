@@ -1,0 +1,56 @@
+{
+  "_meta": {
+    "doc_id": "agentic-qe-mcp-mapping",
+    "created_at": "2026-12-03 22:00 IST",
+    "created_by": "Claude (agentic-qe repository session)",
+    "source": "agentic-qe plugin 1.6.0",
+    "note": "Plugin component -> MCP primitive. specs/mapping.md is the same table for reading."
+  },
+  "commands": [
+    { "plugin": "/qe-start", "mcp": "tool qe_start + prompt qe-start", "gate": 0, "writes": ["00-intake/scope", "00-intake/manifest"], "spec": ["SPEC-020", "SPEC-022"] },
+    { "plugin": "/qe-discover", "mcp": "tool qe_discover + prompt qe-discover", "gate": null, "writes": ["01-discovery/architecture"], "spec": ["SPEC-012"] },
+    { "plugin": "/qe-stories", "mcp": "tool qe_stories_save + prompt qe-stories", "gate": null, "writes": ["02-requirements/user_stories", "02-requirements/test_cases.csv", "02-requirements/jira_import.csv"], "spec": ["SPEC-041"] },
+    { "plugin": "/qe-requirements", "mcp": "tool qe_requirements_save + prompt qe-requirements", "gate": 1, "writes": ["02-requirements/requirements"], "spec": ["SPEC-030", "SPEC-040"] },
+    { "plugin": "/qe-plan", "mcp": "tool qe_plan_save + prompt qe-plan", "gate": 2, "writes": ["03-plan/plan"], "spec": ["SPEC-031"] },
+    { "plugin": "/qe-design", "mcp": "tool qe_design_save + prompt qe-design", "gate": 3, "writes": ["04-design/test_cases"], "spec": ["SPEC-032"] },
+    { "plugin": "/qe-data", "mcp": "tool qe_data_save + prompt qe-data", "gate": 3, "writes": ["04-design/fixtures"], "spec": ["SPEC-014"] },
+    { "plugin": "/qe-generate", "mcp": "tool qe_tests_save + prompt qe-generate", "gate": 4, "writes": ["05-generation/manifest", "<test files>"], "spec": ["SPEC-033", "SPEC-042"] },
+    { "plugin": "/qe-execute", "mcp": "tool qe_tests_execute + prompt qe-execute", "gate": null, "writes": ["06-execution/summary"], "spec": ["SPEC-044"] },
+    { "plugin": "/qe-heal", "mcp": "tool qe_heal_save (+ qe_tests_save mode heal) + prompt qe-heal", "gate": null, "writes": ["07-healing/audit_log"], "spec": ["SPEC-043"] },
+    { "plugin": "/qe-trace", "mcp": "tool qe_trace + prompt qe-trace", "gate": null, "writes": ["08-traceability/matrix"], "spec": ["SPEC-034"] },
+    { "plugin": "/qe-sync", "mcp": "tool qe_sync + prompt qe-sync", "gate": null, "writes": ["05-generation/manifest", "sync-report"], "spec": ["SPEC-033"] },
+    { "plugin": "/qe-sign", "mcp": "tool qe_sign + prompt qe-sign", "gate": 5, "writes": ["09-release/signoff"], "spec": ["SPEC-045"] },
+    { "plugin": "/qe-doctor", "mcp": "tool qe_doctor", "gate": null, "writes": [], "spec": ["SPEC-060"] },
+    { "plugin": "/qe-panel and dashboard", "mcp": "tool qe_status + resource qe://{app}/coverage-map", "gate": null, "writes": ["status"], "spec": ["SPEC-053"] }
+  ],
+  "hooks": [
+    { "plugin": "approval-hook (UserPromptSubmit: approve gate N)", "mcp": "tool qe_gate_approve with an elicitation form (input_required)", "spec": ["SPEC-021", "SPEC-022"] },
+    { "plugin": "memory-logger (hash-chained ledger)", "mcp": "qe-output/<app>/ledger.jsonl, verified by qe_status", "spec": ["SPEC-023"] },
+    { "plugin": "fingerprint (edit after approval reopens the gate)", "mcp": "fingerprint stored with each approval", "spec": ["SPEC-024"] },
+    { "plugin": "phase-lease (write window per phase)", "mcp": "gate prerequisite per save tool", "spec": ["SPEC-025"] },
+    { "plugin": "guard-write (paths inside the project, hook-owned files)", "mcp": "realpath containment; review and coverage files written only by the server", "spec": ["SPEC-011"] },
+    { "plugin": "guard-bash (allowed commands)", "mcp": "runner allowlist, spawn without a shell, consent elicitation", "spec": ["SPEC-044"] },
+    { "plugin": "review-capture (SubagentStop records reviewer output)", "mcp": "tool qe_review_save with rubric checks", "spec": ["SPEC-035"] },
+    { "plugin": "coverage.checkGate / check-gate.ts", "mcp": "tool qe_gate_check (ported rules)", "spec": ["SPEC-030", "SPEC-031", "SPEC-032", "SPEC-033", "SPEC-034"] },
+    { "plugin": "stamp-metadata", "mcp": "_meta header on every JSON, comment header on every MD", "spec": ["SPEC-012"] },
+    { "plugin": "SECRETS / findSecret", "mcp": "secret scan on every saved document", "spec": ["SPEC-014"] }
+  ],
+  "agents": [
+    "confidence-reviewer", "coverage-auditor", "defect-diagnostician", "principal-test-architect", "qa-execution-engineer",
+    "repo-intelligence-analyst", "requirements-analyst", "test-automation-engineer", "test-design-architect"
+  ],
+  "agents_mcp": "prompt agent-<name> (SPEC-050)",
+  "skills": [
+    "analyzing-repositories", "authoring-user-stories", "building-qe-dashboard", "designing-test-cases", "executing-tests",
+    "extracting-requirements", "generating-test-code", "generating-test-data", "healing-tests", "planning-tests", "tracing-coverage"
+  ],
+  "skills_mcp": "SDK skills extension (loadSkills) and resources (SPEC-052)",
+  "reused_modules": [
+    { "from": "hooks/src/layout.ts", "to": "src/vendor/layout.ts", "how": "copied unchanged" },
+    { "from": "hooks/src/inventory.ts", "to": "src/vendor/inventory.ts", "how": "copied unchanged" },
+    { "from": "hooks/src/confidence.ts", "to": "src/vendor/confidence.ts", "how": "copied, import of isInside points at src/vendor/util.ts" },
+    { "from": "skills/executing-tests/scripts/parse-junit.ts", "to": "src/vendor/parse-junit.ts", "how": "copied unchanged" },
+    { "from": "skills/analyzing-repositories/scripts/scan-repo.ts", "to": "src/vendor/scan-repo.ts", "how": "copied, import of isMain points at src/vendor/util.ts" },
+    { "from": "hooks/src/coverage.ts checkGate", "to": "src/engine/coverage.ts", "how": "rules ported to the qe-output layout" }
+  ]
+}
