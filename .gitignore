@@ -1,6 +1,7 @@
 # Created 2026-12-03 22:13 IST by agentic-qe-mcp 0.1.0.
+# build/ is committed: `npx github:sarveshtalele/agentic-qe-mcp` runs it without a TypeScript build (CI checks it matches src/).
 node_modules/
-build/
+dist/
 # end-to-end runs against copies of real repositories
 .e2e/
 results/

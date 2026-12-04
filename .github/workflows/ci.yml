@@ -1,5 +1,6 @@
 # Created 2026-12-03 23:10 IST by agentic-qe-mcp 0.1.0.
-# SPEC-064: the build, the stdio suite and the Playwright dashboard suite on macOS, Windows and Linux.
+# SPEC-064: the build, the stdio suite and the Playwright dashboard suite on macOS, Windows and Linux; the committed
+# build/ (what `npx github:...` runs) must match the sources; the Claude Desktop extension must pack.
 name: ci
 on: [push, pull_request]
 jobs:
@@ -25,3 +26,25 @@ jobs:
         with:
           name: playwright-report-${{ matrix.os }}-${{ matrix.node }}
           path: playwright-report/
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: committed build/ matches the sources
+        run: npm run check:build
+      - name: install from a packed tarball, as npx does, and list the tools
+        run: |
+          npm pack
+          mkdir /tmp/npx-check && cd /tmp/npx-check
+          npm init -y >/dev/null && npm install "$GITHUB_WORKSPACE"/agentic-qe-mcp-*.tgz
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | (cat; sleep 3) | QE_ROOT=/tmp/npx-check npx --no-install agentic-qe-mcp | grep -q '"qe_start"'
+      - run: npm run pack:mcpb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agentic-qe.mcpb
+          path: dist/agentic-qe.mcpb

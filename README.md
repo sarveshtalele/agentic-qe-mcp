@@ -5,7 +5,7 @@
 -->
 # agentic-qe-mcp
 
-**A gated test engineering lifecycle for any repository, as an MCP server.** It brings the [agentic-qe](https://github.com/sarveshtalele/agentic-qe) Claude Code plugin to any MCP client: Claude Code, Codex and VS Code.
+**A gated test engineering lifecycle for any repository, as an MCP server.** It brings the [agentic-qe](https://github.com/sarveshtalele/agentic-qe) Claude Code plugin to any MCP client: Claude Code, Claude Desktop, Codex, Antigravity and VS Code.
 
 Your AI assistant writes the requirements, plan, test cases, test code and reviews. The server checks them against the real repository, saves every output as **JSON and Markdown**, runs the tests, traces each requirement to a result, and keeps a tamper-evident ledger. **A person approves each of the six gates** through a form in the client. The model cannot approve them.
 
@@ -14,25 +14,32 @@ Your AI assistant writes the requirements, plan, test cases, test code and revie
 | | |
 |---|---|
 | Protocol | MCP 2026-07-28 over stdio. 2025-era clients are served too. TypeScript SDK v2 |
+| Install | `npx -y github:sarveshtalele/agentic-qe-mcp`: no clone, no build |
 | Tools | 19: lifecycle, analysis, build, release, dashboard ([reference](docs/tools.md)) |
 | Prompts | 23: `qe-<phase>` for each plugin command, `agent-<name>` for each plugin agent |
-| Skills | 11 plugin skills through the MCP skills extension |
+| Skills | 11 plugin skills through the MCP skills extension, with their 15 scripts bundled to run with plain `node` |
 | Outputs | `qe-output/<app>/NN-phase/<doc>.json` + `.md`, ledger, coverage map, per-run progress log |
+| Dashboard | The plugin's dashboard: gates, documents, requirements, cases, traceability, results, defects, evidence, activity; edit and save documents; ZIP download |
 | Runners | node --test, Vitest, Jest, Playwright, pytest, Maven, Gradle, dotnet test |
-| Requires | Node.js 22 or later, on macOS, Windows or Linux |
+| Requires | Node.js 22 or later and Git, on macOS, Windows or Linux |
 
 ## Contents
 
 - [How it works](#how-it-works)
 - [Install](#install)
+- [Approve or block each tool](#approve-or-block-each-tool)
 - [Claude Code](#claude-code)
+- [Claude Desktop](#claude-desktop)
 - [Codex](#codex)
+- [Antigravity](#antigravity)
 - [VS Code](#vs-code)
 - [Using it](#using-it)
 - [Outputs and progress logs](#outputs-and-progress-logs)
 - [Dashboard](#dashboard)
+- [Skills and their scripts](#skills-and-their-scripts)
 - [Configuration](#configuration)
 - [Rules and guardrails](#rules-and-guardrails)
+- [Repository layout](#repository-layout)
 - [Development](#development)
 - [Documentation](#documentation)
 
@@ -52,33 +59,47 @@ See [docs/architecture.md](docs/architecture.md) for the diagrams.
 
 ## Install
 
-The repository is private, so you need access on GitHub.
+Every client starts the server the same way, straight from GitHub:
 
 ```bash
-git clone https://github.com/sarveshtalele/agentic-qe-mcp.git
+npx -y github:sarveshtalele/agentic-qe-mcp
+```
+
+npx downloads the repository once, installs its two runtime dependencies and keeps it in the npm cache. The server is already built (`build/` is committed and CI checks it matches the sources), so nothing compiles on your machine. You never clone the repository.
+
+**Access.** The repository is private. npx fetches it with Git, so Git must reach GitHub as you. Do one of these once:
+
+```bash
+gh auth login
 ```
 
 ```bash
-cd agentic-qe-mcp && npm install
+gh auth setup-git
 ```
 
-`npm install` builds the server (`prepare` runs `tsc`). The entry point is `build/index.js`. In the examples below, replace `/ABS/PATH/agentic-qe-mcp` with the folder you cloned into.
+Or add an SSH key to your GitHub account. To check access, run `git ls-remote https://github.com/sarveshtalele/agentic-qe-mcp.git`.
 
-### Windows
+**Pin a version.** Add a tag: `github:sarveshtalele/agentic-qe-mcp#v0.2.0`. Without a tag you get the default branch.
 
-The server runs the same on Windows, macOS and Linux (CI tests all three). On Windows:
-
-- Use the full path to `build\index.js` in the commands below, for example `node C:\Users\you\agentic-qe-mcp\build\index.js`. In JSON and TOML, write it with forward slashes (`C:/Users/you/agentic-qe-mcp/build/index.js`) or doubled backslashes.
-- `claude mcp add` and `codex mcp add` work the same in PowerShell.
-- pytest runs as `python -m pytest`. Maven and Gradle run through their `.cmd`/`.bat` files.
-
-Check it:
+**Check it.** This starts only the dashboard for the current folder and prints its link (stop it with Ctrl+C):
 
 ```bash
-node /ABS/PATH/agentic-qe-mcp/build/index.js dashboard . 0
+npx -y github:sarveshtalele/agentic-qe-mcp dashboard . 0
 ```
 
-This starts only the dashboard and prints its link. Stop it with Ctrl+C.
+**Windows.** Most clients start a server without a shell, and `npx` on Windows is a `.cmd` file, which cannot start that way. On Windows, use `cmd` as the command and put `/c npx` in front of the arguments. Each client section below shows the Windows form. In JSON and TOML, write paths with forward slashes (`C:/Users/you/repo`) or doubled backslashes. pytest runs as `python -m pytest`. Maven and Gradle run through their `.cmd` and `.bat` files.
+
+## Approve or block each tool
+
+Every client lists the server's 19 tools one by one, and each client lets you allow, ask for or block each one. The gate, file-write and test-run forms come from the server itself, so they appear whatever you choose here. A sensible default:
+
+| Group | Tools | Suggested setting |
+|---|---|---|
+| Read and report | `qe_status`, `qe_gate_check`, `qe_doctor`, `qe_dashboard` | Allow (they only refresh status and coverage files) |
+| Save checked documents | `qe_discover`, `qe_stories_save`, `qe_requirements_save`, `qe_plan_save`, `qe_design_save`, `qe_data_save`, `qe_review_save`, `qe_heal_save`, `qe_trace`, `qe_sync` | Ask, or allow once you trust the flow (they write under `qe-output/<app>/` only) |
+| Change the run or the repository | `qe_start`, `qe_gate_approve`, `qe_tests_save`, `qe_tests_execute`, `qe_sign` | Ask every time (they also show the server's own form) |
+
+Block a tool to hide it from the model, for example `qe_tests_execute` when nobody may run tests from the assistant.
 
 ## Claude Code
 
@@ -92,27 +113,31 @@ Claude Code keeps MCP servers in three scopes. When the same name is defined in 
 
 Claude Code sets `CLAUDE_PROJECT_DIR` for stdio servers, so the server works on the project you opened.
 
-### Local scope (only you, only this project)
-
-Run this in the project you want to test:
+**Local scope** (only you, only this project). Run in the project you want to test:
 
 ```bash
-claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- node /ABS/PATH/agentic-qe-mcp/build/index.js
+claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- npx -y github:sarveshtalele/agentic-qe-mcp
 ```
 
-Keep an option such as `--transport stdio` between `--env` and the server name: otherwise the CLI reads the name as another `KEY=value` pair and refuses it.
+On Windows (PowerShell or cmd):
 
-### Project scope (shared with the team through git)
+```bash
+claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- cmd /c npx -y github:sarveshtalele/agentic-qe-mcp
+```
 
-Run the same command with `--scope project` (and `AGENTIC_QE_MCP_SCOPE=project`), or commit this `.mcp.json` at the repository root:
+Keep an option such as `--transport stdio` between `--env` and the server name. Otherwise the CLI reads the name as another `KEY=value` pair and refuses it.
+
+**User scope** (you, in every project): the same command with `--scope user` and `AGENTIC_QE_MCP_SCOPE=user`.
+
+**Project scope** (shared through git): the same command with `--scope project`, or commit this `.mcp.json` at the repository root (on Windows: `"command": "cmd"`, `"args": ["/c", "npx", "-y", "github:sarveshtalele/agentic-qe-mcp"]`):
 
 ```json
 {
   "mcpServers": {
     "agentic-qe": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/ABS/PATH/agentic-qe-mcp/build/index.js"],
+      "command": "npx",
+      "args": ["-y", "github:sarveshtalele/agentic-qe-mcp"],
       "env": { "AGENTIC_QE_MCP_SCOPE": "project" },
       "timeout": 900000
     }
@@ -122,77 +147,128 @@ Run the same command with `--scope project` (and `AGENTIC_QE_MCP_SCOPE=project`)
 
 `timeout` is in milliseconds. It lets `qe_tests_execute` run a long suite: the server allows up to 900 s. Claude Code asks each person to approve a project-scoped server the first time. A cloned repository cannot approve its own servers.
 
-### User scope (you, in every project)
-
-```bash
-claude mcp add --scope user --env AGENTIC_QE_MCP_SCOPE=user --transport stdio agentic-qe -- node /ABS/PATH/agentic-qe-mcp/build/index.js
-```
-
-### settings.json
-
-MCP servers are defined in `.mcp.json` or `~/.claude.json`, as above, not in `settings.json`. `settings.json` controls approval and permissions:
+**Per-tool permissions** go in `settings.json`, not in `.mcp.json`. Put this in `.claude/settings.json` (shared) or `.claude/settings.local.json` (yours):
 
 ```json
 {
   "enabledMcpjsonServers": ["agentic-qe"],
   "permissions": {
     "allow": [
-      "mcp__agentic-qe__qe_status",
-      "mcp__agentic-qe__qe_gate_check",
-      "mcp__agentic-qe__qe_doctor",
-      "mcp__agentic-qe__qe_dashboard"
-    ]
+      "mcp__agentic-qe__qe_status", "mcp__agentic-qe__qe_gate_check",
+      "mcp__agentic-qe__qe_doctor", "mcp__agentic-qe__qe_dashboard"
+    ],
+    "ask": [
+      "mcp__agentic-qe__qe_start", "mcp__agentic-qe__qe_gate_approve",
+      "mcp__agentic-qe__qe_tests_save", "mcp__agentic-qe__qe_tests_execute", "mcp__agentic-qe__qe_sign"
+    ],
+    "deny": []
   }
 }
 ```
 
-- Put `enabledMcpjsonServers` in your own `~/.claude/settings.json` or `.claude/settings.local.json`. In an untrusted folder, Claude Code ignores it when it comes from the project's committed `.claude/settings.json`.
-- Allow-listing only read tools keeps Claude Code's own prompt on every tool that writes. Gate and consent forms appear either way, because they come from the server.
+- A tool in `deny` is blocked. A tool in no list follows your permission mode: Claude Code asks before it runs.
+- In an untrusted folder, Claude Code ignores `enabledMcpjsonServers` from the committed `.claude/settings.json`. Put it in your own `~/.claude/settings.json` or `.claude/settings.local.json`.
 
-Check with `claude mcp list`, or `/mcp` inside Claude Code. Prompts appear as slash commands, for example `/mcp__agentic-qe__qe-start shop`.
+Check with `claude mcp list`, or `/mcp` inside Claude Code: it lists each tool. Prompts appear as slash commands, for example `/mcp__agentic-qe__qe-start shop`.
+
+## Claude Desktop
+
+**As an extension (one click).** Download `agentic-qe.mcpb` from the repository's [Releases](https://github.com/sarveshtalele/agentic-qe-mcp/releases), or build it with `npm run pack:mcpb`. Then double-click it, or drag it into Claude Desktop, or use **Settings > Extensions > Advanced settings > Install Extension**. Claude Desktop shows the 19 tools before you install and asks for the **project folder** (the repository under test) and the progress-log scope. The extension bundles the server in one file: it needs Node.js 22 but no npx and no GitHub access.
+
+After install, the extension appears under **Settings > Extensions** with its tools listed. Turn tools on or off there, and set whether each one needs your approval. The available controls depend on your Claude Desktop version.
+
+**As a configured server.** Add it to `claude_desktop_config.json` (**Settings > Developer > Edit Config**). Claude Desktop has no project of its own, so set `QE_ROOT`:
+
+```json
+{
+  "mcpServers": {
+    "agentic-qe": {
+      "command": "npx",
+      "args": ["-y", "github:sarveshtalele/agentic-qe-mcp"],
+      "env": { "QE_ROOT": "/ABS/PATH/to/your/repo", "AGENTIC_QE_MCP_SCOPE": "project" }
+    }
+  }
+}
+```
+
+On Windows use `"command": "cmd"` and `"args": ["/c", "npx", "-y", "github:sarveshtalele/agentic-qe-mcp"]`. Restart Claude Desktop after editing.
 
 ## Codex
 
-Codex keeps MCP servers in `~/.codex/config.toml` (all projects). A trusted project can also use `.codex/config.toml`. The Codex CLI, the IDE extension and the ChatGPT desktop app share this file.
+Codex keeps MCP servers in `~/.codex/config.toml` (all projects). A trusted project can also use `.codex/config.toml`. The Codex CLI, the IDE extension and the desktop app share this file.
 
 ```bash
-codex mcp add agentic-qe --env AGENTIC_QE_MCP_SCOPE=user -- node /ABS/PATH/agentic-qe-mcp/build/index.js
+codex mcp add agentic-qe --env AGENTIC_QE_MCP_SCOPE=user -- npx -y github:sarveshtalele/agentic-qe-mcp
 ```
 
-Or edit the file:
+Or edit the file. This version also sets the approval for each tool:
 
 ```toml
 [mcp_servers.agentic-qe]
-command = "node"
-args = ["/ABS/PATH/agentic-qe-mcp/build/index.js"]
+command = "npx"                       # Windows: command = "cmd", args = ["/c", "npx", "-y", "github:sarveshtalele/agentic-qe-mcp"]
+args = ["-y", "github:sarveshtalele/agentic-qe-mcp"]
 env = { AGENTIC_QE_MCP_SCOPE = "user" }
-startup_timeout_sec = 20
-tool_timeout_sec = 900
-default_tools_approval_mode = "writes"
+startup_timeout_sec = 120             # the first npx download can take a while
+tool_timeout_sec = 900                # test runs; the default is 60 s
+default_tools_approval_mode = "prompt"
+# enabled_tools = ["qe_status", "qe_start"]   # allow list: only these are offered
+# disabled_tools = ["qe_tests_execute"]       # deny list, applied after enabled_tools
+
+[mcp_servers.agentic-qe.tools.qe_status]
+approval_mode = "auto"
+[mcp_servers.agentic-qe.tools.qe_gate_check]
+approval_mode = "auto"
+[mcp_servers.agentic-qe.tools.qe_doctor]
+approval_mode = "auto"
+[mcp_servers.agentic-qe.tools.qe_dashboard]
+approval_mode = "auto"
 ```
 
-- Codex's default tool timeout is 60 s. Raise `tool_timeout_sec` so test runs can finish.
 - Codex does not set `CLAUDE_PROJECT_DIR`. Pass the repository as each tool's `root` argument, or set `QE_ROOT` in `env` (or `cwd`) in a project's `.codex/config.toml`.
 - Gate approvals need a client that shows MCP elicitation forms. If the client cannot show them, the gate tools refuse.
 
 Check with `codex mcp list`.
 
+## Antigravity
+
+Antigravity (app, IDE and CLI) reads `~/.gemini/config/mcp_config.json` for all projects, or `<workspace>/.agents/mcp_config.json` for one workspace. In the IDE: the agent panel's **…** menu > **MCP Servers** > **Manage MCP Servers** > **View raw config**. In the app: **Customizations** > **Installed** > **MCP Servers**.
+
+```json
+{
+  "mcpServers": {
+    "agentic-qe": {
+      "command": "npx",
+      "args": ["-y", "github:sarveshtalele/agentic-qe-mcp"],
+      "env": { "QE_ROOT": "/ABS/PATH/to/your/repo", "AGENTIC_QE_MCP_SCOPE": "project" },
+      "timeoutSeconds": 900,
+      "disabledTools": []
+    }
+  }
+}
+```
+
+- On Windows use `"command": "cmd"` and `"args": ["/c", "npx", "-y", "github:sarveshtalele/agentic-qe-mcp"]`.
+- `disabledTools` blocks the tools you list. `enabledTools` instead offers only the tools you list. The MCP Servers page also lets you disable, restart or delete the server.
+- `timeoutSeconds` covers start-up and each tool call (defaults 300 s and 180 s). 900 lets a test run finish.
+
 ## VS Code
 
-Add `.vscode/mcp.json` to the workspace:
+Add `.vscode/mcp.json` to the workspace (on Windows: `"command": "cmd"`, `"args": ["/c", "npx", "-y", "github:sarveshtalele/agentic-qe-mcp"]`):
 
 ```json
 {
   "servers": {
     "agentic-qe": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/ABS/PATH/agentic-qe-mcp/build/index.js"],
+      "command": "npx",
+      "args": ["-y", "github:sarveshtalele/agentic-qe-mcp"],
       "env": { "AGENTIC_QE_MCP_SCOPE": "project", "QE_ROOT": "${workspaceFolder}" }
     }
   }
 }
 ```
+
+The Chat view's tool picker lists each tool with a checkbox to turn it on or off.
 
 ## Using it
 
@@ -223,7 +299,7 @@ qe-output/<app>/
   03-plan/          strategy, plan, gate-2-report
   04-design/        test_cases, fixtures, confidence, audit, gate-3-report
   05-generation/    manifest, confidence, audit, gate-4-report
-  06-execution/     summary
+  06-execution/     summary, evidence/ (screenshots)
   07-healing/       audit_log
   08-traceability/  matrix
   09-release/       signoff (with a SHA-256 integrity block), gate-5-report
@@ -242,17 +318,28 @@ Each run also has its own progress log, `<app>-<runId>.progress.jsonl`. It has o
 Ask for `qe_dashboard`, or run it on its own:
 
 ```bash
-node /ABS/PATH/agentic-qe-mcp/build/index.js dashboard /path/to/repo 4180
+npx -y github:sarveshtalele/agentic-qe-mcp dashboard /path/to/repo 4180
 ```
 
-It serves a read-only page on `127.0.0.1` and refreshes live as files change. The page shows:
-- the gates and the gaps each check found
-- the ledger state
-- coverage counts
-- every document
-- the progress log
+It is the plugin's dashboard, served on `127.0.0.1` for one run (the newest, or the `app` you name), and it refreshes live as files change:
 
-The link carries an access key. Do not share it.
+- **Overview**: release verdict, KPIs, the next action, coverage gaps, the six gates and the pipeline.
+- **Gates 0 to 5**: the saved gate report, a live gate report built from the current documents, and every document of the gate's phases.
+- **Requirements, test cases, traceability, results, defects, evidence** and **activity** (the ledger merged with the progress log).
+- **Edit and save** any run document from its card (Ctrl+S or Save). An edit to an approved gate's documents reopens it: approve it again with `qe_gate_approve`. Run state, the ledger, gate reports, coverage and reviews are read-only. The page cannot approve anything.
+- **Download ZIP** of the whole run, and a light, dark or automatic theme.
+
+The link carries an access key, kept in an HttpOnly cookie. Saving also needs a per-start token from the page. Requests for any other Host or Origin are refused. Do not share the link.
+
+## Skills and their scripts
+
+The server serves the plugin's 11 skills (`analyzing-repositories`, `designing-test-cases`, `executing-tests`, and the rest) through the MCP skills extension. Each skill's scripts ship next to its `SKILL.md` as one bundled `.mjs` file each. The scripts run with plain `node` on macOS, Windows and Linux, with no TypeScript and no install, for example:
+
+```bash
+node assets/skills/designing-test-cases/scripts/check-confidence.mjs qe-output/shop/04-design/confidence.json --kind design --source .
+```
+
+The plugin scripts that read the plugin's own run layout are not shipped. The server does that work itself: `check-gate` is the `qe_gate_check` tool, and the dashboard library is `qe_dashboard`. `npm run skills` copies the skills again from a plugin checkout (`PLUGIN_DIR`, default `..`).
 
 ## Configuration
 
@@ -270,15 +357,34 @@ The rules are enforced by code. They do not depend on the model following instru
 - **People decide.** Gates, test-file writes and test runs need a person's answer in a form. Declining changes nothing.
 - **Evidence or refusal.** Requirements must quote the repository, and reviews must cite `path:line` lines that exist. Tests must name their designed case ids.
 - **Contained.** Paths stay inside the root, with no symlinks. Existing tests are never overwritten. Runners come from an allowlist and run without a shell, with a timeout.
-- **Limits.** Arguments up to 4 MB per call, 120 calls per tool per minute and 50 files per save. Secrets are refused in any document.
-- **Audit.** The ledger is a hash chain, with an optional HMAC. Fingerprints reopen edited gates. Every call is in the run's progress log. The release has an integrity block.
+- **Limits.** Arguments up to 4 MB per call, 120 calls per tool per minute and 50 files per save. Secrets are refused in any document, including dashboard edits.
+- **Audit.** The ledger is a hash chain, with an optional HMAC. Fingerprints reopen edited gates. Every call is in the run's progress log. Every dashboard edit is a ledger entry. The release has an integrity block.
 
 The server cannot prove that a review came from an independent reviewer. The plugin could, through a Claude Code hook. Run the `agent-confidence-reviewer` and `agent-coverage-auditor` prompts in a fresh context.
+
+## Repository layout
+
+```text
+src/
+  index.ts            stdio entry point; `dashboard` mode
+  server.ts           registers tools, prompts, resources and skills
+  dashboard.ts        the live dashboard server (API, editing, ZIP, live updates)
+  tools/              the 19 tools: lifecycle, analysis, build (+ common guards and audit)
+  engine/             run state and ledger, gates, coverage checks, progress logs, workspace rules
+  vendor/             modules copied from the plugin (layout, confidence, JUnit, dashboard UI, trace model)
+build/                compiled server, committed so npx needs no build (CI checks it)
+assets/skills/        the 11 skills with bundled scripts (generated by npm run skills)
+scripts/              tools-doc, sync-skills, pack-mcpb, call (run one tool from the shell)
+test/                 node:test suites (stdio, progress, portability, package) and Playwright (dashboard)
+specs/                the specification and the plugin-to-server mapping
+docs/                 architecture, security, generated tool reference
+.github/workflows/    CI on macOS, Windows and Linux; release with the .mcpb attached
+```
 
 ## Development
 
 ```bash
-npm install
+npm ci
 ```
 
 ```bash
@@ -289,15 +395,14 @@ npm test
 npm run test:e2e
 ```
 
-```bash
-npm run docs
-```
-
-- `npm test` builds the server, then runs the stdio end-to-end suite and the progress tests (17 tests named after the spec ids).
+- `npm test` builds the server, then runs the node:test suites (20 tests named after the spec ids).
 - `npm run test:e2e` runs the dashboard tests in Playwright (Chromium). It needs a free local port.
 - `npm run docs` regenerates [docs/tools.md](docs/tools.md) from the built server.
+- `npm run skills` copies the skills from a plugin checkout and bundles their scripts.
+- `npm run pack:mcpb` builds `dist/agentic-qe.mcpb` for Claude Desktop.
+- `npm run check:build` fails when the committed `build/` does not match the sources. Commit `build/` with every source change.
 
-`node test/e2e-agentic-qe.mjs` runs the whole lifecycle on a snapshot of the agentic-qe plugin in `.e2e/agentic-qe`.
+A release: bump the version in `package.json` and `src/engine/workspace.ts`, add a `CHANGELOG.md` entry, then push a `v<version>` tag. The release workflow attaches the `.mcpb`.
 
 The code follows [specs/SPEC.md](specs/SPEC.md). Change the spec first, then the code and the tests that name the spec id.
 
@@ -310,4 +415,5 @@ The code follows [specs/SPEC.md](specs/SPEC.md). Change the spec first, then the
 | [docs/tools.md](docs/tools.md) | Every tool, prompt and resource (generated) |
 | [specs/SPEC.md](specs/SPEC.md) | The specification, requirement by requirement |
 | [specs/mapping.md](specs/mapping.md) | How each plugin command, hook, agent and skill maps to the server |
+| [CHANGELOG.md](CHANGELOG.md) | Changes per version |
 | [progress.md](progress.md) | Build log |

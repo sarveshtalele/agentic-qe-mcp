@@ -18,3 +18,11 @@
 | 22:35 | Per-run progress log (SPEC-026), run limits (SPEC-062) and a per-call audit (SPEC-063) in `guarded`; `run_id` in `run.json` | 17/17 tests pass, including the log location for each scope |
 | 22:38 | `qe_dashboard` and `agentic-qe-mcp dashboard`: 127.0.0.1, Host check, key cookie, GET only, CSP, SSE refresh | Playwright 4/4: refusals, gates and documents shown, live update on approval, CHANGED after an edit, tampered ledger shown as broken. The sandbox blocks local ports, so this suite ran outside it |
 | 22:40 | `docs/architecture.md` (7 Mermaid diagrams), `docs/security.md`, generated `docs/tools.md`, README with Claude Code (local, project, user, settings.json), Codex and VS Code setup | Codex and Claude Code options checked against their docs through Firecrawl |
+
+| Time (IST, 2026-12-04) | Step | Result |
+|---|---|---|
+| 00:30 | User asked why skills had no scripts, for full dashboard parity with the plugin (edit and save), npx install without a clone, per-tool approve or block in Claude Desktop, Claude Code, Codex and Antigravity, and a production-level repository | Choices: npx from GitHub, ship skill scripts as bundled `.mjs`, all four clients, full dashboard parity |
+| 01:10 | `scripts/sync-skills.mjs` bundles the 15 skill scripts with esbuild, copies references, evals and assets, rewrites SKILL.md for the server | check-confidence and scan-repo run on real data; a missing `assets/` copy found and fixed |
+| 01:40 | Dashboard ported from the plugin (`src/dashboard.ts`, `src/vendor/dashboard-ui.ts`, `trace.ts`): every view, edit and save with token, base SHA and secret check, ZIP, SSE; plugin overview bug fixed in both | Playwright capture of all views compared with the plugin; 6/6 e2e tests |
+| 02:00 | `build/` committed, `prepare` removed, `check:build`; `.mcpb` for Claude Desktop (`pack:mcpb`), release workflow | Packed tarball installs and lists 19 tools; `.mcpb` lists 19 tools |
+| 02:20 | README rewritten (npx, private-repo access, five clients with per-tool approval), CHANGELOG, SPEC-065/066, `.nvmrc`, `.editorconfig` | 20/20 unit tests, 6/6 Playwright |

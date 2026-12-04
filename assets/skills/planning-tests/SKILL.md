@@ -5,15 +5,17 @@ compatibility: Requires Node.js 22.18+ (runs TypeScript natively)
 metadata:
   author: Sarvesh Talele
   version: "1.6.0"
-allowed-tools: Read Glob Grep Write Bash(node ${CLAUDE_SKILL_DIR}/scripts/calculate-risk.ts *)
+allowed-tools: Read Glob Grep Write Bash(node ${CLAUDE_SKILL_DIR}/scripts/calculate-risk.mjs *)
 ---
+
+<!-- Copied from the agentic-qe plugin for the MCP server (npm run skills): outputs are under qe-output/<app>/, scripts are bundled .mjs files run with node, and the qe_* tools replace the plugin's slash commands. -->
 
 # Planning Tests
 
 Architects the smallest, most complete test strategy for a target application, ranking test areas by risk.
 
 ## When to use
-Activate when running `/agentic-qe:qe-plan`, or when scoping and allocating test levels for approved requirements.
+Activate when running `the qe_plan_save tool`, or when scoping and allocating test levels for approved requirements.
 
 ## Workflow
 1. **Requirement Risk Scoring:** Score business impact, change volatility, and technical risk (P0, P1, P2).
@@ -25,4 +27,4 @@ Activate when running `/agentic-qe:qe-plan`, or when scoping and allocating test
 6. **Output Delivery:** Write `03-plan/strategy.md` and `03-plan/plan.json`.
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/calculate-risk.ts" <scores.json>` with `{"controlsCovered": 0-40, "levelFit": 0-30, "scenariosDerivable": 0-30}`. It prints `{score, verdict}`: `APPROVED` at 100, `REVISE` from 70, otherwise `REJECT`. It writes nothing. In Codex, paths are relative to this skill's folder.
+Run `node "${CLAUDE_SKILL_DIR}/scripts/calculate-risk.mjs" <scores.json>` with `{"controlsCovered": 0-40, "levelFit": 0-30, "scenariosDerivable": 0-30}`. It prints `{score, verdict}`: `APPROVED` at 100, `REVISE` from 70, otherwise `REJECT`. It writes nothing. In Codex, paths are relative to this skill's folder.

@@ -5,15 +5,17 @@ compatibility: Requires Node.js 22.18+ (runs TypeScript natively)
 metadata:
   author: Sarvesh Talele
   version: "1.6.0"
-allowed-tools: Read Glob Grep Write Bash(node ${CLAUDE_SKILL_DIR}/scripts/emit-tests.ts *)
+allowed-tools: Read Glob Grep Write Bash(node ${CLAUDE_SKILL_DIR}/scripts/emit-tests.mjs *)
 ---
+
+<!-- Copied from the agentic-qe plugin for the MCP server (npm run skills): outputs are under qe-output/<app>/, scripts are bundled .mjs files run with node, and the qe_* tools replace the plugin's slash commands. -->
 
 # Generating Test Code
 
 Emits concrete test automation source files conforming to the native framework and idiom of the target repository.
 
 ## When to use
-Activate when running `/agentic-qe:qe-generate`, or when converting approved design specifications into executable test code.
+Activate when running `the qe_tests_save tool`, or when converting approved design specifications into executable test code.
 
 ## Strict Standards
 1. **One Case Per File:** Exactly one test declaration per emitted test file.
@@ -25,4 +27,4 @@ Activate when running `/agentic-qe:qe-generate`, or when converting approved des
 7. **Rules per Language:** See [references/LANGUAGE_RULES.md](references/LANGUAGE_RULES.md). Pinned tool versions: [references/VERSIONS.md](references/VERSIONS.md).
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/emit-tests.ts" <spec.json>` with `{"caseId","scenario","route","assertion"}`. It prints a validated Playwright test to stdout (exit 1 on an invalid `caseId` or route) and writes nothing; save the output only after the user approves the file. In Codex, paths are relative to this skill's folder.
+Run `node "${CLAUDE_SKILL_DIR}/scripts/emit-tests.mjs" <spec.json>` with `{"caseId","scenario","route","assertion"}`. It prints a validated Playwright test to stdout (exit 1 on an invalid `caseId` or route) and writes nothing; save the output only after the user approves the file. In Codex, paths are relative to this skill's folder.

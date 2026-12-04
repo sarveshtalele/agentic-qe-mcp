@@ -5,15 +5,17 @@ compatibility: Requires Node.js 22.18+ (runs TypeScript natively)
 metadata:
   author: Sarvesh Talele
   version: "1.6.0"
-allowed-tools: Read Glob Grep Write Bash(node ${CLAUDE_SKILL_DIR}/scripts/synthesize-data.ts *)
+allowed-tools: Read Glob Grep Write Bash(node ${CLAUDE_SKILL_DIR}/scripts/synthesize-data.mjs *)
 ---
+
+<!-- Copied from the agentic-qe plugin for the MCP server (npm run skills): outputs are under qe-output/<app>/, scripts are bundled .mjs files run with node, and the qe_* tools replace the plugin's slash commands. -->
 
 # Generating Test Data
 
 Synthesizes high-fidelity mock fixtures conforming to application JSON schemas, TypeScript types, or database tables.
 
 ## When to use
-Activate when running `/agentic-qe:qe-data`, or when creating mock payloads and test fixtures for test automation suites.
+Activate when running `the qe_data_save tool`, or when creating mock payloads and test fixtures for test automation suites.
 
 ## Features
 - **Schema Conformance:** Strictly respects required fields, types, formats, and ranges.
@@ -26,4 +28,4 @@ Activate when running `/agentic-qe:qe-data`, or when creating mock payloads and 
 3. Write `04-design/fixtures.json` (ask before creating it).
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/synthesize-data.ts" <spec.json>` with `{"kind":"user|boundary|pagination|auth", ...}` (see the header comment of the script for each shape). It prints deterministic JSON and writes nothing. In Codex, paths are relative to this skill's folder.
+Run `node "${CLAUDE_SKILL_DIR}/scripts/synthesize-data.mjs" <spec.json>` with `{"kind":"user|boundary|pagination|auth", ...}` (see the header comment of the script for each shape). It prints deterministic JSON and writes nothing. In Codex, paths are relative to this skill's folder.

@@ -1,191 +1,367 @@
 // Created 2026-12-03 22:34 IST by agentic-qe-mcp 0.1.0.
-// Live dashboard (SPEC-054): a read-only page on 127.0.0.1 for one repository. It shows each run's gates, the coverage
-// check of every gate, the ledger state, the documents per phase and the run's progress log, and pushes a refresh
-// (server-sent events) when a file under qe-output/ or the progress folder changes. Access needs the key from the
-// qe_dashboard result (kept in an HttpOnly cookie); requests for any other Host are refused (DNS rebinding).
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+// Live dashboard (SPEC-054, SPEC-065): the plugin's dashboard (vendor/dashboard-ui.ts) served by the MCP server for one
+// run of one repository on 127.0.0.1. Overview, the six gates with their documents and live gate report, requirements,
+// test cases, traceability, results, defects, evidence and activity (ledger plus the MCP progress log); documents can be
+// edited and saved from the page, a ZIP of the run can be downloaded, and the page refreshes itself (server-sent events)
+// when a file changes. Approvals never come from the page: an edit to an approved gate's documents turns it CHANGED and
+// the person approves again through the gate form. Access: the link from qe_dashboard sets an HttpOnly cookie; saving
+// also needs the per-start token from the page; other Hosts and Origins are refused (DNS rebinding, CSRF).
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { join } from "node:path";
-import { homedir } from "node:os";
+import { extname, join, posix } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { PHASES } from "./vendor/layout.ts";
+import { PHASES, GATE_PHASES, HOOK_OWNED, findDoc, phaseOfPath, readJsonDoc, docItems } from "./vendor/layout.ts";
+import { collectTrace, frId, norm, overall, verdict, lowConfidencePasses } from "./vendor/trace.ts";
+import { esc, renderMarkdown, renderJsonDoc, parseCsv } from "./vendor/html.ts";
+import { buildZip, type ZipEntry } from "./vendor/zip.ts";
+import { PAGE_HTML, APP_CSS, APP_JS } from "./vendor/dashboard-ui.ts";
+import { isInside } from "./vendor/util.ts";
 import { buildCoverage, checkGate } from "./engine/coverage.ts";
-import { progressDir, progressFile, readProgress, scopeOf } from "./engine/progress.ts";
-import { gateStatus, GATE_NAMES, readRun, verifyLedger } from "./engine/state.ts";
-import { appRel, checkApp, inside, OUT, phaseRel, resolveRoot } from "./engine/workspace.ts";
+import { gateMarkdown } from "./engine/gates.ts";
+import { progressDir, readProgress } from "./engine/progress.ts";
+import { appendLedger, gateStatus, GATE_NAMES } from "./engine/state.ts";
+import { APP_RE, checkApp, findSecret, localIso, OUT, resolveRoot } from "./engine/workspace.ts";
 import { done, guarded, rootArg, ToolOut, WRITE } from "./tools/common.ts";
 
-interface Running { server: Server; port: number; key: string; watchers: FSWatcher[]; clients: Set<ServerResponse> }
-const running = new Map<string, Running>();
+const MAX_READ = 5 * 1024 * 1024, MAX_WRITE = 2 * 1024 * 1024, MAX_ZIP_FILE = 50 * 1024 * 1024;
+/** One step per pipeline stage, in the order the UI's PHASE_OF expects: the MCP tool that produces it. */
+const PIPELINE = ["qe_start", "qe_discover", "qe_stories_save", "qe_requirements_save", "qe_plan_save", "qe_design_save", "qe_tests_save", "qe_tests_execute", "qe_heal_save", "qe_trace", "qe_sign"];
+const GATE_TOOL = ["qe_start", "qe_requirements_save", "qe_plan_save", "qe_design_save", "qe_tests_save", "qe_sign"];
+const DOC_EXT = /\.(md|json|csv|txt|ya?ml)$/i, SRC_EXT = /\.(tsx?|jsx?|mjs|cjs|py|cs|java|kt|go|rb|php)$/i;
+/** Written by the server (run state, ledger, gate reports, coverage, reviews): shown, never edited from the page. */
+const SERVER_OWNED = /^(run\.json|ledger\.jsonl|coverage-map\.(json|md)|0[0-9]-[a-z-]+\/gate-[0-5]-report\.(md|json)|0[45]-(design|generation)\/(confidence|audit)\.(json|md))$/;
+const IGNORE = /(^|\/)(node_modules|\.git|\.venv|venv|dist|build|out|bin|obj|target|coverage|\.next|__pycache__|\.pytest_cache|playwright-report|test-results)(\/|$)/;
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-/** A path for the page: relative to the root, or with the home folder as ~, so the page shows no account name. */
-const shortPath = (root: string, p: string | null) => !p ? null : p.startsWith(root + "/") ? p.slice(root.length + 1) : p.startsWith(homedir() + "/") ? "~" + p.slice(homedir().length) : p;
+const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+const sha = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
+const kindOf = (p: string) => { const e = extname(p).toLowerCase(); return e === ".md" ? "md" : e === ".json" ? "json" : e === ".csv" ? "csv" : SRC_EXT.test(e) ? "code" : /^\.(png|jpe?g)$/.test(e) ? "image" : "other"; };
+const pre = (s: string) => `<pre><code>${esc(s)}</code></pre>`;
+const docsRel = (app: string) => `${OUT}/${app}`;
+export const gateReportRel = (g: number) => `${PHASES.find((p) => p.gate === g)!.dir}/gate-${g}-report.md`;
 
-const apps = (root: string) => existsSync(join(root, OUT)) ? readdirSync(join(root, OUT)).filter((a) => existsSync(join(root, OUT, a, "run.json"))).sort() : [];
-
-export function stateOf(root: string, app: string) {
-  const run = readRun(root, app);
-  if (!run) return null;
-  const cov = buildCoverage(root, app);
-  const gates = gateStatus(root, app);
-  return {
-    app, run, ledger: verifyLedger(root, app), scope: scopeOf(), progressFile: shortPath(root, progressFile(root, app)),
-    gates: [0, 1, 2, 3, 4, 5].map((g) => ({ gate: g, name: GATE_NAMES[g], ...gates[g], check: g ? checkGate(cov, g) : null })),
-    counts: { requirements: cov.requirements.length, scenarios: cov.scenarios.length, cases: cov.cases.length, tests: cov.tests.length, results: Object.keys(cov.results).length, passed: Object.values(cov.results).filter((r) => r === "PASS").length, failed: Object.values(cov.results).filter((r) => r === "FAIL").length },
-    phases: PHASES.map((p) => { const d = join(root, phaseRel(app, p.id)); return { id: p.id, dir: p.dir, title: p.title, gate: p.gate ?? null, files: existsSync(d) ? readdirSync(d).filter((n) => /\.(json|md|csv)$/.test(n)).sort() : [] }; }),
-    progress: readProgress(root, app, 100)
-  };
+/** Project-relative path with forward slashes, or null when it is absolute, has "..", a backslash or NUL. */
+export function cleanRel(p: unknown): string | null {
+  if (typeof p !== "string" || !p || p.includes("\0") || p.includes("\\") || p.startsWith("/") || /^[A-Za-z]:/.test(p) || p.split("/").includes("..")) return null;
+  const n = posix.normalize(p).replace(/\/$/, "");
+  return n === "." || n.startsWith("../") ? null : n;
 }
 
-const sameKey = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-const cookieKey = (req: IncomingMessage) => /(?:^|;\s*)aqe_dash=([a-f0-9]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
-const HEADERS = { "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" };
+/** Page markup for a document: Markdown (its metadata comment as a table), JSON as a readable document, CSV as a table, code as code. Always escaped. */
+export function renderDoc(rel: string, text: string): string {
+  const ext = extname(rel).toLowerCase();
+  if (ext === ".md") {
+    const c = /^<!--\n([\s\S]*?)\n-->\n?/.exec(text);
+    const meta: Record<string, string> = {};
+    if (c) for (const l of c[1].split("\n")) { const m = /^\s*([\w-]+):\s*(.*)$/.exec(l); if (m) meta[m[1]] = m[2]; }
+    const img = (src: string) => { const p = cleanRel(posix.join(posix.dirname(rel), src)); return /^[a-z][a-z0-9+.-]*:/i.test(src) || !p || !/\.(png|jpe?g)$/i.test(p) ? null : `/api/file?path=${encodeURIComponent(p)}`; };
+    const r = renderMarkdown(c ? text.slice(c[0].length) : text, { img });
+    const rows = Object.entries({ ...meta, ...r.meta }).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("");
+    return (rows ? `<table class="meta">${rows}</table>` : "") + r.html;
+  }
+  if (ext === ".json") { try { const { _meta, ...rest } = JSON.parse(text); return renderJsonDoc(_meta ? { ...rest, _meta } : rest); } catch (e) { return `<p class="notice bad">Invalid JSON: ${esc((e as Error).message)}</p>` + pre(text); } }
+  if (ext === ".csv") {
+    const [h = [], ...r] = parseCsv(text).slice(0, 2001);
+    return `<div class="scroll"><table><thead><tr>${h.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${r.map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  return pre(text);
+}
 
-function send(res: ServerResponse, code: number, type: string, body: string) { res.writeHead(code, { ...HEADERS, "Content-Type": type }); res.end(body); }
+/** Runs in a repository, newest first. */
+const runsOf = (root: string) => {
+  try {
+    return readdirSync(join(root, OUT)).filter((a) => APP_RE.test(a) && existsSync(join(root, OUT, a, "run.json")))
+      .sort((a, b) => statSync(join(root, OUT, b, "run.json")).mtimeMs - statSync(join(root, OUT, a, "run.json")).mtimeMs);
+  } catch { return []; }
+};
 
-function handler(root: string, st: () => Running) {
-  return (req: IncomingMessage, res: ServerResponse) => {
-    const r = st(), url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const host = req.headers.host ?? "";
-    if (host !== `127.0.0.1:${r.port}` && host !== `localhost:${r.port}`) return send(res, 421, "text/plain", "wrong host");
-    if (req.method !== "GET") return send(res, 405, "text/plain", "read-only");
-    const k = url.searchParams.get("key");
-    if (url.pathname === "/" && k) {
-      if (!sameKey(k, r.key)) return send(res, 403, "text/plain", "wrong key");
-      res.writeHead(303, { ...HEADERS, "Set-Cookie": `aqe_dash=${r.key}; HttpOnly; SameSite=Strict; Path=/`, Location: "/" }); return res.end();
+/** The plugin's gate states, from the MCP ledger: CHANGED is shown as REOPENED. */
+const gateStates = (root: string, app: string) => {
+  const g = gateStatus(root, app);
+  return Object.fromEntries(Object.entries(g).map(([n, s]) => [n, { status: s.state === "CHANGED" ? "REOPENED" : s.state, timestamp: s.at, approver: s.approver }])) as Record<number, { status: string; timestamp?: string; approver?: string }>;
+};
+
+/** PNG and JPEG files under 06-execution/evidence, relative to qe-output/<app>/. */
+function evidenceOf(root: string, app: string) {
+  const base = join(root, OUT, app), valid: string[] = [], invalid: { path: string; reason: string }[] = [];
+  const walk = (rel: string) => {
+    let es: import("node:fs").Dirent[] = [];
+    try { es = readdirSync(join(base, rel), { withFileTypes: true }); } catch { return; }
+    for (const e of es) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(r);
+      else if (/\.(png|jpe?g)$/i.test(e.name)) {
+        const b = readFileSync(join(base, r)).subarray(0, 2);
+        if ((b[0] === 0x89 && b[1] === 0x50) || (b[0] === 0xff && b[1] === 0xd8)) valid.push(r); else invalid.push({ path: r, reason: "not a PNG or JPEG file" });
+      }
     }
-    if (!sameKey(cookieKey(req), r.key)) return send(res, 403, "text/plain", "open the link that qe_dashboard returned");
-    try {
-      if (url.pathname === "/") return send(res, 200, "text/html; charset=utf-8", PAGE);
-      if (url.pathname === "/app.js") return send(res, 200, "text/javascript; charset=utf-8", SCRIPT);
-      if (url.pathname === "/app.css") return send(res, 200, "text/css; charset=utf-8", STYLE);
-      if (url.pathname === "/api/apps") return send(res, 200, "application/json", JSON.stringify({ root, apps: apps(root) }));
-      if (url.pathname === "/api/state") { const s = stateOf(root, checkApp(url.searchParams.get("app") ?? "")); return s ? send(res, 200, "application/json", JSON.stringify(s)) : send(res, 404, "text/plain", "no such run"); }
-      if (url.pathname === "/api/doc") {
-        const app = checkApp(url.searchParams.get("app") ?? ""), phase = url.searchParams.get("phase") ?? "", file = url.searchParams.get("file") ?? "";
-        if (!/^[\w.-]+\.(json|md|csv)$/.test(file) || !PHASES.some((p) => p.id === phase)) return send(res, 400, "text/plain", "bad document");
-        const abs = inside(root, `${phaseRel(app, phase)}/${file}`);
-        return existsSync(abs) && statSync(abs).isFile() ? send(res, 200, "text/plain; charset=utf-8", readFileSync(abs, "utf-8")) : send(res, 404, "text/plain", "not found");
-      }
-      if (url.pathname === "/api/events") {
-        res.writeHead(200, { ...HEADERS, "Content-Type": "text/event-stream", Connection: "keep-alive" });
-        res.write("retry: 2000\n\n");
-        r.clients.add(res); req.on("close", () => r.clients.delete(res));
-        return;
-      }
-      send(res, 404, "text/plain", "not found");
-    } catch (e: any) { send(res, 400, "text/plain", (e.reasons ?? [String(e.message ?? e)]).join("\n")); }
+  };
+  walk("06-execution/evidence");
+  return { valid: valid.sort(), invalid };
+}
+
+interface Dash { server: Server; port: number; key: string; app: string; close(): void }
+const running = new Map<string, Dash>();
+
+/** The full model the page renders (the plugin's /api/state shape). */
+export function stateOf(root: string, app: string) {
+  const t = collectTrace(root, app), docsDir = join(root, OUT, app), gates = gateStates(root, app);
+  const caseReq = (c: { story_id?: string }) => (c.story_id ? norm(frId(c.story_id)) : "");
+  const cases = t.cases.map((c) => {
+    const id = norm(c.tc_id);
+    return { ...c, requirement: c.story_id, result: t.runs.get(id) ?? null, red: t.red.get(id) ?? null, healer: t.healer.get(id) ?? null, files: t.generated.get(id) ?? [], covered: t.covered.get(id) ?? null, fixture: t.fixtures.has(id), confidence: t.confidence.get(id) ?? {} };
+  });
+  const requirements = t.requirements.map((r) => { const mine = t.cases.filter((c) => caseReq(c) === norm(frId(r.id))); return { ...r, control: r.id, cases: mine.map((c) => c.tc_id), verdict: verdict(t, mine) }; });
+  const defects = [...t.healer.values()].filter((d) => d.classification.toUpperCase() === "APPLICATION_DEFECT").map((d) => {
+    const c = t.cases.find((x) => norm(x.tc_id) === norm(d.tc_id));
+    return { tc_id: d.tc_id, scenario: c?.scenario, requirement: c?.story_id, root_cause: d.detail, evidence: d.evidence, fix: d.fix, severity: d.severity, test_file: d.file, message: t.runs.get(norm(d.tc_id))?.message };
+  });
+  const phases = PHASES.map((p) => ({
+    id: p.id, dir: p.dir, title: p.title, gate: p.gate,
+    docs: Object.entries(p.docs).map(([k, file]) => {
+      const abs = findDoc(docsDir, `${p.id}.${k}`);
+      let s: import("node:fs").Stats | null = null;
+      try { s = statSync(abs); } catch { /* missing */ }
+      const rel = `${p.dir}/${file}`;
+      return { key: `${p.id}.${k}`, name: file, file, rel, path: `${docsRel(app)}/${rel}`, exists: !!s?.isFile(), size: s?.size ?? 0, mtime: s?.mtimeMs ?? 0 };
+    })
+  }));
+  // the MCP progress log joins the ledger in Activity: every tool call, with its outcome
+  const progress = readProgress(root, app, 300).map((e: any) => ({ time: String(e.at ?? ""), kind: `tool ${e.tool}`, detail: `${e.outcome}${e.gate !== undefined ? ` · gate ${e.gate}` : ""}${e.message ? ` · ${String(e.message).slice(0, 200)}` : ""}` }));
+  const ledger = [...t.ledger, ...progress].sort((a, b) => a.time.localeCompare(b.time)).slice(-500);
+  let coverage = null;
+  try {
+    const cov = buildCoverage(root, app);
+    coverage = {
+      inventory: { files: cov.inventory.files, tests: cov.inventory.tests, generated: cov.inventory.manifest, existing: Math.max(0, cov.inventory.files - cov.inventory.manifest), manual: Math.max(0, cov.inventory.withMarkers - cov.inventory.manifest) },
+      validation: null, counts: checkGate(cov, 5).counts,
+      checks: [1, 2, 3, 4, 5].map((g) => { const c = checkGate(cov, g); return { gate: g, ok: c.ok, gaps: c.gaps.slice(0, 8), more: Math.max(0, c.gaps.length - 8) }; })
+    };
+  } catch { /* no plan yet */ }
+  return {
+    app, mode: t.mode, generatedAt: localIso(), verdict: overall(t), trust: t.trust,
+    meta: { version: t.version, commit: t.commit, scope: t.scope, frameworks: t.frameworks, levels: t.levels },
+    pipeline: PIPELINE, coverage,
+    gates: [0, 1, 2, 3, 4, 5].map((g) => ({ gate: g, name: GATE_NAMES[g], ...gates[g], cmd: GATE_TOOL[g], phrase: g === 0 ? `qe_start app ${app}` : `qe_gate_approve gate ${g}`, covers: (GATE_PHASES[g] ?? []).map((id) => PHASES.find((p) => p.id === id)?.title) })),
+    reports: [0, 1, 2, 3, 4, 5].map((g) => { const rel = gateReportRel(g); return { gate: g, rel, path: `${docsRel(app)}/${rel}`, exists: existsSync(join(docsDir, rel)), missing: [], broken: [] }; }),
+    evidence: evidenceOf(root, app), confidence: t.confidenceSummary, lowPasses: lowConfidencePasses(t),
+    phases, requirements, stories: t.stories, cases, executions: t.execRuns, defects, documents: t.documents,
+    ledger, ledgerTotal: t.ledgerTotal + progress.length
   };
 }
 
-/** Starts (or reuses) the dashboard for a root. Port 0 picks a free one. */
-export async function startDashboard(root: string, port = Number(process.env.AGENTIC_QE_MCP_DASHBOARD_PORT ?? 4180)): Promise<{ url: string; port: number; reused: boolean }> {
+/** Starts (or reuses) the dashboard for a root and shows `app` (default: the newest run). Port 0 picks a free one. */
+export async function startDashboard(rootArg: string, port = Number(process.env.AGENTIC_QE_MCP_DASHBOARD_PORT ?? 4180), app?: string): Promise<{ url: string; port: number; reused: boolean; app: string }> {
+  const root = realpathSync(rootArg);
   const old = running.get(root);
-  if (old) return { url: `http://127.0.0.1:${old.port}/?key=${old.key}`, port: old.port, reused: true };
-  const st: Running = { server: undefined as any, port: 0, key: randomBytes(24).toString("hex"), watchers: [], clients: new Set() };
-  st.server = createServer(handler(root, () => st));
+  if (old) { if (app) old.app = checkApp(app); return { url: `http://127.0.0.1:${old.port}/?key=${old.key}`, port: old.port, reused: true, app: old.app }; }
+  const key = randomBytes(32).toString("hex");
+  const d: Dash = { server: undefined as any, port: 0, key, app: app ? checkApp(app) : runsOf(root)[0] ?? "", close: () => undefined };
+  const appName = () => d.app || runsOf(root)[0] || "";
+
+  const manifestFiles = (a: string) => new Set(docItems(readJsonDoc(findDoc(join(root, OUT, a), "generation.manifest")), "files")
+    .map((f: any) => cleanRel(String(typeof f === "string" ? f : f?.path ?? "").replace(/^\.\//, ""))).filter((x): x is string => !!x));
+
+  /** Why a file may not be edited from the page, or null when it may. */
+  const editError = (rel: string, a: string): string | null => {
+    if (!a) return "no run";
+    if (rel.startsWith("results/")) return "test results are read-only";
+    if (rel.startsWith(docsRel(a) + "/")) {
+      const inner = rel.slice(docsRel(a).length + 1);
+      if (SERVER_OWNED.test(inner) || HOOK_OWNED.test(rel)) return "written by the server (run state, ledger, gate reports, coverage, reviews)";
+      return DOC_EXT.test(rel) ? null : "file type is not editable";
+    }
+    if (SRC_EXT.test(rel)) return !manifestFiles(a).has(rel) ? "not listed in the generation manifest" : gateStatus(root, a)[4].state !== "PENDING" && gateStatus(root, a)[4].state !== "REJECTED" ? null : "Gate 4 must be approved before test sources can be edited";
+    return `only documents under ${OUT}/<app>/ are editable`;
+  };
+
+  /** Real path of a readable file: inside qe-output/<app>/, results/, test-results/ or the generation manifest. */
+  const locate = (p: unknown, a: string): { real: string; rel: string } | { err: string; status: number } => {
+    const rel = cleanRel(p);
+    if (!rel || !a) return { err: "bad path", status: 400 };
+    const ok = [docsRel(a), "results", "test-results"].some((b) => rel === b || rel.startsWith(b + "/")) || (SRC_EXT.test(rel) && !/(^|\/)\./.test(rel) && manifestFiles(a).has(rel));
+    if (!ok) return { err: `path is outside ${OUT}/<app>/ and results/`, status: 403 };
+    let real: string;
+    try { real = realpathSync(join(root, rel)); } catch { return { err: "not found", status: 404 }; }
+    if (!isInside(root, real)) return { err: "path escapes the repository", status: 403 };
+    if (!statSync(real).isFile()) return { err: "not a file", status: 404 };
+    return { real, rel };
+  };
+
+  const walk = (dirRel: string, out: { path: string; size: number; mtime: number }[] = [], depth = 0) => {
+    let es: import("node:fs").Dirent[] = [];
+    try { es = readdirSync(join(root, dirRel), { withFileTypes: true }); } catch { return out; }
+    for (const e of es.sort((x, y) => x.name.localeCompare(y.name))) {
+      const rel = `${dirRel}/${e.name}`;
+      if (e.isSymbolicLink() || e.name === "node_modules" || e.name.endsWith(".tmp")) continue;
+      if (e.isDirectory()) { if (depth < 8) walk(rel, out, depth + 1); } else if (e.isFile() && out.length < 3000) { const s = statSync(join(root, rel)); out.push({ path: rel, size: s.size, mtime: s.mtimeMs }); }
+    }
+    return out;
+  };
+  const runFiles = (a: string) => [...(a ? walk(docsRel(a)) : []), ...walk("results")];
+
+  // ---- responses
+  const head = (extra: Record<string, string> = {}) => ({ "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY", ...extra });
+  const send = (res: ServerResponse, status: number, body: string | Uint8Array, type: string, extra: Record<string, string> = {}) => { res.writeHead(status, head({ "Content-Type": type, ...extra })); res.end(body); };
+  const json = (res: ServerResponse, status: number, v: unknown) => send(res, status, JSON.stringify(v), "application/json; charset=utf-8");
+  const fail = (res: ServerResponse, status: number, error: string, extra: object = {}) => json(res, status, { error, ...extra });
+  const readBody = (req: IncomingMessage): Promise<string> => new Promise((ok, no) => {
+    const parts: Buffer[] = []; let n = 0;
+    req.on("data", (c: Buffer) => { n += c.length; if (n > MAX_WRITE + 4096) { no(new Error("too large")); req.destroy(); } else parts.push(c); });
+    req.on("end", () => ok(Buffer.concat(parts).toString("utf-8"))); req.on("error", no);
+  });
+
+  function putFile(res: ServerResponse, raw: string) {
+    let b: any;
+    try { b = JSON.parse(raw); } catch { return fail(res, 400, "body must be JSON"); }
+    const a = appName();
+    if (typeof b?.content !== "string" || typeof b?.baseSha !== "string") return fail(res, 400, "path, content and baseSha are required");
+    if (Buffer.byteLength(b.content) > MAX_WRITE) return fail(res, 413, "file is larger than 2 MB");
+    const rel = cleanRel(b.path);
+    if (!rel) return fail(res, 400, "bad path");
+    const why = editError(rel, a);
+    if (why) return fail(res, 403, why);
+    const loc = locate(rel, a);
+    if ("err" in loc) return fail(res, loc.status === 404 ? 404 : 403, loc.err === "not found" ? "only existing files can be edited" : loc.err);
+    if (loc.real !== join(root, rel)) return fail(res, 403, "linked paths cannot be edited");
+    const secret = findSecret(b.content);
+    if (secret) return fail(res, 422, `not saved: the content looks like it contains a ${secret}`);
+    const cur = sha(readFileSync(loc.real));
+    if (cur !== b.baseSha) return fail(res, 409, "the file changed on disk since you opened it", { sha: cur });
+    if (extname(rel).toLowerCase() === ".json") { try { JSON.parse(b.content); } catch (e) { return fail(res, 422, `invalid JSON: ${(e as Error).message}`); } }
+    const before = gateStatus(root, a);
+    writeFileSync(loc.real, b.content);
+    const sum = sha(readFileSync(loc.real));
+    const isDoc = rel.startsWith(docsRel(a) + "/"), phase = isDoc ? phaseOfPath(rel.slice(docsRel(a).length + 1)) : null;
+    const gate = phase ? Number(Object.keys(GATE_PHASES).find((g) => GATE_PHASES[Number(g)].includes(phase))) : isDoc ? NaN : 4;
+    appendLedger(root, a, { event: "doc_edit", ...(Number.isInteger(gate) ? { gate } : {}), detail: { file: rel, sha256: sum, phase, source: "dashboard" } });
+    const after = gateStatus(root, a);
+    json(res, 200, { sha: sum, reopened: [0, 1, 2, 3, 4, 5].filter((g) => after[g].state === "CHANGED" && before[g].state !== "CHANGED") });
+  }
+
+  function getFile(res: ServerResponse, p: string | null, asRender: boolean) {
+    const a = appName(), loc = locate(p, a);
+    if ("err" in loc) return fail(res, loc.status, loc.err);
+    const { real, rel } = loc, size = statSync(real).size;
+    if (size > MAX_READ) return fail(res, 413, "file is larger than 5 MB");
+    const data = readFileSync(real);
+    if (kindOf(rel) === "image") {
+      const png = data.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])), jpg = data.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+      if (asRender || !(png && /\.png$/i.test(rel) || jpg && /\.jpe?g$/i.test(rel))) return fail(res, 415, "only PNG or JPEG images can be shown");
+      return send(res, 200, data, png ? "image/png" : "image/jpeg");
+    }
+    if (data.includes(0)) return fail(res, 415, "binary file");
+    const text = data.toString("utf-8");
+    if (asRender) return json(res, 200, { path: rel, kind: kindOf(rel), sha: sha(data), html: renderDoc(rel, text) });
+    const why = editError(rel, a);
+    json(res, 200, { path: rel, kind: kindOf(rel), content: text, sha: sha(data), size, mtime: statSync(real).mtimeMs, editable: why === null, reason: why });
+  }
+
+  function zip(res: ServerResponse) {
+    const a = appName(), entries: ZipEntry[] = [];
+    for (const f of runFiles(a)) {
+      if (f.size > MAX_ZIP_FILE) continue;
+      const loc = locate(f.path, a);
+      if ("real" in loc) entries.push({ name: f.path, data: readFileSync(loc.real), mtime: new Date(f.mtime) });
+    }
+    send(res, 200, buildZip(entries), "application/zip", { "Content-Disposition": `attachment; filename="${a || "qe"}-qe-run.zip"` });
+  }
+
+  // ---- change stream: watchers where the platform has them, and a poll that always runs (Windows, network folders)
+  const clients = new Set<ServerResponse>(), watchers: FSWatcher[] = [];
+  let pending = new Set<string>(), debounce: NodeJS.Timeout | undefined;
+  const poke = (paths: string[]) => {
+    paths.forEach((p) => pending.size < 50 && pending.add(p));
+    clearTimeout(debounce);
+    debounce = setTimeout(() => { const msg = `event: change\ndata: ${JSON.stringify({ paths: [...pending] })}\n\n`; pending = new Set(); for (const c of clients) c.write(msg); }, 250);
+  };
+  for (const dir of [join(root, OUT), progressDir(root)]) {
+    try { if (existsSync(dir)) { const w = watch(dir, { recursive: true }, (_e, f) => { if (f && !String(f).endsWith(".tmp")) poke([String(f).replace(/\\/g, "/")]); }); w.on("error", () => undefined); watchers.push(w); } } catch { /* polled below */ }
+  }
+  try { const w = watch(root, { recursive: true }, (_e, f) => { const p = String(f ?? "").replace(/\\/g, "/"); if (p && !p.endsWith(".tmp") && !IGNORE.test(p) && !p.startsWith(OUT + "/")) poke([p]); }); w.on("error", () => undefined); watchers.push(w); } catch { /* polled below */ }
+  const signature = () => runFiles(appName()).map((f) => `${f.path}:${f.size}:${f.mtime}`).join("|");
+  let lastSig = signature();
+  const poller = setInterval(() => { const s = signature(); if (s !== lastSig) { lastSig = s; poke(["*"]); } }, 1500);
+  const beat = setInterval(() => { for (const c of clients) c.write(": ping\n\n"); }, 20000);
+  poller.unref(); beat.unref();
+
+  // ---- routing
+  const cookieOk = (req: IncomingMessage) => {
+    for (const m of (req.headers.cookie ?? "").matchAll(/(?:^|;\s*)aqe_dash_(\d+)=([0-9a-f]+)/g)) if (Number(m[1]) === d.port && same(m[2], key)) return true;
+    return false;
+  };
+  const deny = (res: ServerResponse) => send(res, 403, "<!doctype html><meta charset=utf-8><title>QE dashboard</title><h1>Not signed in</h1><p>Call the <code>qe_dashboard</code> tool again and open the link it returns.</p>", "text/html; charset=utf-8");
+
+  async function route(req: IncomingMessage, res: ServerResponse) {
+    const host = req.headers.host ?? "";
+    if (host !== `127.0.0.1:${d.port}` && host !== `localhost:${d.port}`) return send(res, 421, "wrong host", "text/plain");
+    if (req.headers.origin !== undefined && req.headers.origin !== `http://${host}`) return fail(res, 403, "bad origin");
+    const url = new URL(req.url ?? "/", `http://${host}`), method = req.method ?? "GET";
+    if (method !== "GET" && method !== "PUT") return fail(res, 405, "method not allowed");
+    const k = url.searchParams.get("key");
+    if (method === "GET" && url.pathname === "/" && k !== null) {
+      if (!same(k, key)) return deny(res);
+      return send(res, 303, "", "text/plain", { Location: "/", "Set-Cookie": `aqe_dash_${d.port}=${key}; HttpOnly; SameSite=Strict; Path=/` });
+    }
+    if (!cookieOk(req)) return deny(res);
+    if (method === "PUT") {
+      if (!same(String(req.headers["x-qe-token"] ?? ""), key)) return fail(res, 403, "missing page token");
+      if (url.pathname !== "/api/file") return fail(res, 404, "not found");
+      const body = await readBody(req).catch(() => null);
+      return body === null ? fail(res, 413, "request body is larger than 2 MB") : putFile(res, body);
+    }
+    const q = url.searchParams.get("path");
+    switch (url.pathname) {
+      case "/": return send(res, 200, PAGE_HTML.replace("__TOKEN__", key), "text/html; charset=utf-8");
+      case "/app.js": return send(res, 200, APP_JS, "text/javascript; charset=utf-8");
+      case "/app.css": return send(res, 200, APP_CSS, "text/css; charset=utf-8");
+      case "/api/runs": return json(res, 200, { app: appName(), runs: runsOf(root) });
+      case "/api/state": return appName() ? json(res, 200, stateOf(root, appName())) : fail(res, 404, "no run in this repository yet: call qe_start");
+      case "/api/tree": { const a = appName(); return json(res, 200, { app: a, files: runFiles(a).map((f) => ({ ...f, kind: kindOf(f.path), editable: editError(f.path, a) === null })) }); }
+      case "/api/file": return getFile(res, q, false);
+      case "/api/render": return getFile(res, q, true);
+      case "/api/gate-report": {
+        const g = Number(url.searchParams.get("gate")), a = appName();
+        if (!Number.isInteger(g) || g < 0 || g > 5 || !a) return fail(res, 400, "gate must be 0-5");
+        const s = gateStatus(root, a)[g], rel = `${docsRel(a)}/${gateReportRel(g)}`;
+        const md = gateMarkdown(a, g, s.state === "PENDING" ? "PENDING (live check)" : `${s.state} (live check)`, s.approver ?? "nobody yet", g ? checkGate(buildCoverage(root, a), g) : null, s.withGaps);
+        return json(res, 200, { gate: g, path: rel, html: renderDoc(rel, md) });
+      }
+      case "/api/download.zip": return zip(res);
+      case "/api/events":
+        res.writeHead(200, head({ "Content-Type": "text/event-stream", Connection: "keep-alive" }));
+        res.write("retry: 2000\n: connected\n\n");
+        clients.add(res); req.on("close", () => clients.delete(res));
+        return;
+      default: return fail(res, 404, "not found");
+    }
+  }
+
+  d.server = createServer((req, res) => { route(req, res).catch((e) => { if (!res.headersSent) fail(res, 500, (e as Error).message); else res.end(); }); });
   for (let p = port, tries = 0; ; p = p ? p + 1 : 0, tries++) {
-    try { await new Promise<void>((ok, bad) => { st.server.once("error", bad); st.server.listen(p, "127.0.0.1", () => { st.server.off("error", bad); ok(); }); }); break; }
-    catch (e: any) { if (e.code !== "EADDRINUSE" || tries >= 10) throw e; }
+    try { await new Promise<void>((ok, bad) => { d.server.once("error", bad); d.server.listen(p, "127.0.0.1", () => { d.server.off("error", bad); ok(); }); }); break; }
+    catch (e: any) { if (e.code !== "EADDRINUSE" || tries >= 10) { clearInterval(poller); clearInterval(beat); watchers.forEach((w) => w.close()); throw e; } }
   }
-  st.port = (st.server.address() as any).port;
-  let timer: NodeJS.Timeout | undefined;
-  const ping = () => { clearTimeout(timer); timer = setTimeout(() => { for (const c of st.clients) c.write(`event: change\ndata: ${Date.now()}\n\n`); }, 150); };
-  for (const d of [join(root, OUT), progressDir(root)]) {
-    try { if (existsSync(d)) st.watchers.push(watch(d, { recursive: true }, ping)); } catch { /* recursive watch missing on this platform: the page also polls */ }
-  }
-  st.server.unref();
-  running.set(root, st);
-  return { url: `http://127.0.0.1:${st.port}/?key=${st.key}`, port: st.port, reused: false };
+  d.port = (d.server.address() as any).port;
+  d.close = () => { clearInterval(poller); clearInterval(beat); clearTimeout(debounce); watchers.forEach((w) => w.close()); clients.forEach((c) => c.end()); d.server.close(); };
+  d.server.unref();
+  running.set(root, d);
+  return { url: `http://127.0.0.1:${d.port}/?key=${key}`, port: d.port, reused: false, app: d.app };
 }
 
-export function stopDashboards() { for (const [k, r] of running) { r.watchers.forEach((w) => w.close()); r.clients.forEach((c) => c.end()); r.server.close(); running.delete(k); } }
+export function stopDashboards() { for (const [k, d] of running) { d.close(); running.delete(k); } }
 
 export function registerDashboard(server: McpServer) {
   server.registerTool("qe_dashboard", {
     title: "Open the live dashboard",
-    description: "Starts a read-only dashboard on 127.0.0.1 for the repository (or returns the one already running) and returns its link. It shows every run's gates, coverage checks, ledger, documents and progress log, and refreshes when files change. Give the link to the person; it carries an access key, so do not paste it anywhere else.",
-    inputSchema: z.object({ root: rootArg, app: z.string().optional().describe("Run to show first"), port: z.number().int().min(0).max(65535).optional().describe("Default 4180 (AGENTIC_QE_MCP_DASHBOARD_PORT); 0 picks a free port") }),
+    description: "Starts the live QE dashboard on 127.0.0.1 for one run of the repository (or returns the one already running, switched to `app`) and returns its link. The page shows the overview and release verdict, the six gates with their documents and a live gate report, requirements, test cases, traceability, results, defects, evidence and activity (ledger and progress log). The person can edit and save run documents there (an edit to an approved gate turns it CHANGED; approve it again with qe_gate_approve) and download the run as a ZIP. The page cannot approve gates. Same as /qe-panel --serve.",
+    inputSchema: z.object({ root: rootArg, app: z.string().optional().describe("Run to show (default: the newest)"), port: z.number().int().min(0).max(65535).optional().describe("Default 4180 (AGENTIC_QE_MCP_DASHBOARD_PORT); 0 picks a free port") }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_dashboard", async ({ root: r, app, port }) => {
     const root = resolveRoot(r);
-    const d = await startDashboard(root, port);
-    const url = app ? `${d.url}#${checkApp(app)}` : d.url;
-    return done({ ok: true, app: app ?? "", message: `Dashboard ${d.reused ? "already running" : "started"} on 127.0.0.1:${d.port} for ${root}. Open: ${url}`, files: [], data: { url, port: d.port } });
+    const d = await startDashboard(root, port, app);
+    return done({ ok: true, app: d.app, message: `Dashboard ${d.reused ? "already running" : "started"} on 127.0.0.1:${d.port} for ${d.app || "(no run yet)"}. Open: ${d.url}`, files: [], data: { url: d.url, port: d.port } });
   }));
 }
-
-const PAGE = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>agentic-qe dashboard</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
-<body>
-<header><h1>agentic-qe</h1><label>Run <select id="app" aria-label="Run"></select></label><span id="live" class="pill">connecting</span></header>
-<main>
-<section id="summary" aria-label="Summary"></section>
-<section><h2>Gates</h2><ol id="gates" class="gates"></ol></section>
-<section><h2>Coverage</h2><div id="counts" class="counts"></div></section>
-<section class="split"><div><h2>Documents</h2><div id="phases"></div></div><div><h2 id="doc-title">Document</h2><pre id="doc" tabindex="0">Pick a document.</pre></div></section>
-<section><h2>Progress log</h2><p id="progress-file" class="muted"></p><table id="progress"><thead><tr><th>#</th><th>time</th><th>tool</th><th>outcome</th><th>ms</th><th>message</th></tr></thead><tbody></tbody></table></section>
-</main></body></html>`;
-
-const STYLE = `:root{--bg:#f7f7f5;--fg:#1d1d1b;--muted:#6b6b66;--card:#fff;--line:#e3e2dc;--ok:#1f7a4d;--bad:#b3261e;--warn:#9a6700;--wait:#5b5b56}
-@media (prefers-color-scheme:dark){:root{--bg:#161614;--fg:#ecebe6;--muted:#a3a29b;--card:#20201e;--line:#34332f;--ok:#4cc38a;--bad:#ff8a80;--warn:#e3b341;--wait:#a3a29b}}
-*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-header{display:flex;gap:16px;align-items:center;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:1}
-h1{font-size:18px;margin:0}h2{font-size:15px;margin:0 0 8px}main{padding:16px 24px;display:grid;gap:20px;max-width:1300px}
-select{font:inherit;padding:4px 8px}.pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
-.pill.on{color:var(--ok);border-color:var(--ok)}.muted{color:var(--muted)}
-.gates{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
-.gate{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--wait);border-radius:8px;padding:10px 12px}
-.gate[data-state=APPROVED]{border-left-color:var(--ok)}.gate[data-state=REJECTED]{border-left-color:var(--bad)}.gate[data-state=CHANGED]{border-left-color:var(--warn)}
-.gate b{display:block}.gate .state{font-weight:600}.gate ul{margin:6px 0 0;padding-left:16px;font-size:12px;color:var(--muted)}
-.counts{display:flex;flex-wrap:wrap;gap:10px}.count{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-width:110px}.count b{display:block;font-size:20px}
-.split{display:grid;grid-template-columns:minmax(240px,1fr) 2fr;gap:16px}@media (max-width:800px){.split{grid-template-columns:1fr}}
-.phase{margin-bottom:8px}.phase strong{display:block}.phase button{display:inline-block;margin-right:10px;background:none;border:0;padding:2px 0;color:inherit;cursor:pointer;text-decoration:underline;font:inherit}
-pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;max-height:480px;overflow:auto;white-space:pre-wrap;margin:0}
-table{border-collapse:collapse;width:100%;background:var(--card)}th,td{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;font-size:13px}
-td.ok{color:var(--ok)}td.refused,td.not-ok{color:var(--bad)}td.waiting-for-person{color:var(--warn)}
-#summary{display:flex;gap:16px;flex-wrap:wrap}#summary span{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px}`;
-
-const SCRIPT = `const $ = (s) => document.querySelector(s);
-const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) k === "text" ? (e.textContent = v) : e.setAttribute(k, v); e.append(...kids); return e; };
-let app = decodeURIComponent(location.hash.slice(1));
-async function json(u) { const r = await fetch(u); if (!r.ok) throw new Error(await r.text()); return r.json(); }
-async function loadApps() {
-  const { apps } = await json("/api/apps");
-  const sel = $("#app"); sel.replaceChildren(...apps.map((a) => el("option", { value: a, text: a })));
-  if (!apps.includes(app)) app = apps[0] ?? "";
-  sel.value = app;
-}
-async function render() {
-  if (!app) { $("#summary").replaceChildren(el("span", { text: "No run yet: start one with qe_start." })); return; }
-  const s = await json("/api/state?app=" + encodeURIComponent(app));
-  $("#summary").replaceChildren(
-    el("span", { text: "Mode: " + s.run.mode }), el("span", { text: "Scope: " + s.run.scope }), el("span", { text: "Run id: " + (s.run.run_id ?? "-") }),
-    el("span", { id: "ledger", "data-ok": String(s.ledger.ok), text: s.ledger.ok ? "Ledger intact (" + s.ledger.entries + " entries)" : "Ledger BROKEN at line " + s.ledger.brokenAt }));
-  $("#gates").replaceChildren(...s.gates.map((g) => el("li", { class: "gate", "data-gate": String(g.gate), "data-state": g.state },
-    el("b", { text: "Gate " + g.gate + " · " + g.name }), el("span", { class: "state", text: g.state }),
-    el("div", { class: "muted", text: g.approver ? "by " + g.approver + " · " + g.at.replace("T", " ").slice(0, 16) : "" }),
-    g.check ? el("div", { class: "muted", text: "check: " + (g.check.ok ? "PASS" : "FAIL (" + g.check.gaps.length + " gaps)") }) : "",
-    g.check && !g.check.ok ? el("ul", {}, ...g.check.gaps.slice(0, 3).map((x) => el("li", { text: x }))) : "")));
-  $("#counts").replaceChildren(...Object.entries(s.counts).map(([k, v]) => el("div", { class: "count", "data-count": k }, el("b", { text: String(v) }), el("span", { text: k }))));
-  $("#phases").replaceChildren(...s.phases.filter((p) => p.files.length).map((p) => el("div", { class: "phase" }, el("strong", { text: p.dir }),
-    ...p.files.map((f) => { const b = el("button", { type: "button", text: f }); b.onclick = () => showDoc(p.id, f); return b; }))));
-  $("#progress-file").textContent = s.progressFile ? "Log: " + s.progressFile : "";
-  $("#progress tbody").replaceChildren(...s.progress.slice().reverse().map((e) => el("tr", { "data-tool": e.tool },
-    el("td", { text: String(e.seq) }), el("td", { text: e.at.slice(11, 19) }), el("td", { text: e.tool }), el("td", { class: e.outcome, text: e.outcome }), el("td", { text: String(e.duration_ms) }), el("td", { text: e.message }))));
-}
-async function showDoc(phase, file) {
-  $("#doc-title").textContent = phase + "/" + file;
-  const r = await fetch("/api/doc?app=" + encodeURIComponent(app) + "&phase=" + phase + "&file=" + encodeURIComponent(file));
-  $("#doc").textContent = await r.text();
-}
-$("#app").onchange = (e) => { app = e.target.value; location.hash = app; render(); };
-const es = new EventSource("/api/events");
-es.onopen = () => { $("#live").textContent = "live"; $("#live").classList.add("on"); };
-es.onerror = () => { $("#live").textContent = "reconnecting"; $("#live").classList.remove("on"); };
-es.addEventListener("change", async () => { await loadApps(); render(); });
-setInterval(() => render().catch(() => {}), 15000);
-loadApps().then(render);`;
