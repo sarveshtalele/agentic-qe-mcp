@@ -12,8 +12,8 @@ jobs:
         node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -22,15 +22,17 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
+        continue-on-error: true # the account's artifact quota must not fail the tests
         with:
+          retention-days: 7
           name: playwright-report-${{ matrix.os }}-${{ matrix.node }}
           path: playwright-report/
   package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -44,7 +46,9 @@ jobs:
           npm init -y >/dev/null && npm install "$GITHUB_WORKSPACE"/agentic-qe-mcp-*.tgz
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | (cat; sleep 3) | QE_ROOT=/tmp/npx-check npx --no-install agentic-qe-mcp | grep -q '"qe_start"'
       - run: npm run pack:mcpb
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
+        continue-on-error: true # the account's artifact quota must not fail the build; releases attach the .mcpb
         with:
+          retention-days: 7
           name: agentic-qe.mcpb
           path: dist/agentic-qe.mcpb
