@@ -436,7 +436,7 @@ function resolveRel(base, src) {
   return parts.join('/');
 }
 function mdPreview(src, base) {
-  src = src.replace(/\r/g, '').replace(/^---\n[\s\S]*?\n---\n?/, '');
+  src = src.replace(/\r/g, '').replace(/^---\n[\s\S]*?\n---\n?/, '').replace(/^\s*<!--[\s\S]*?-->\n?/, '');
   var out = [], lines = src.split('\n'), i = 0, LI = /^\s*([-*]|\d+\.)\s/;
   while (i < lines.length) {
     var l = lines[i], m;

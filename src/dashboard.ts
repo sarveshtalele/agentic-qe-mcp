@@ -27,6 +27,23 @@ import { done, guarded, rootArg, ToolOut, WRITE } from "./tools/common.ts";
 
 const MAX_READ = 5 * 1024 * 1024, MAX_WRITE = 2 * 1024 * 1024, MAX_ZIP_FILE = 50 * 1024 * 1024;
 /** One step per pipeline stage, in the order the UI's PHASE_OF expects: the MCP tool that produces it. */
+/** A phase's documents: the plugin's slots this server writes (missing ones shown as not produced yet), then every
+ *  other file the server saved in the phase folder (the .md/.json twins, scope, strategy...). Gate reports have their own card. */
+const NOT_WRITTEN = new Set(["discovery.summary"]);
+function phaseDocs(docsDir: string, app: string, p: (typeof PHASES)[number]) {
+  const entry = (key: string, file: string, abs: string) => {
+    let s: import("node:fs").Stats | null = null;
+    try { s = statSync(abs); } catch { /* missing */ }
+    const rel = `${p.dir}/${file}`;
+    return { key, name: file, file, rel, path: `${docsRel(app)}/${rel}`, exists: !!s?.isFile(), size: s?.size ?? 0, mtime: s?.mtimeMs ?? 0 };
+  };
+  const docs = Object.entries(p.docs).filter(([k]) => !NOT_WRITTEN.has(`${p.id}.${k}`)).map(([k, file]) => entry(`${p.id}.${k}`, file as string, findDoc(docsDir, `${p.id}.${k}`)));
+  const seen = new Set(docs.map((d) => d.file));
+  let extra: string[] = [];
+  try { extra = readdirSync(join(docsDir, p.dir)).filter((f) => /\.(json|md|csv)$/.test(f) && !seen.has(f) && !/^gate-\d-report\./.test(f)).sort(); } catch { /* no folder yet */ }
+  return docs.concat(extra.map((f) => entry(`${p.id}.${f}`, f, join(docsDir, p.dir, f))));
+}
+
 const PIPELINE = ["qe_start", "qe_discover", "qe_stories_save", "qe_requirements_save", "qe_plan_save", "qe_design_save", "qe_tests_save", "qe_tests_execute", "qe_heal_save", "qe_trace", "qe_sign"];
 const GATE_TOOL = ["qe_start", "qe_requirements_save", "qe_plan_save", "qe_design_save", "qe_tests_save", "qe_sign"];
 const DOC_EXT = /\.(md|json|csv|txt|ya?ml)$/i, SRC_EXT = /\.(tsx?|jsx?|mjs|cjs|py|cs|java|kt|go|rb|php)$/i;
@@ -120,13 +137,7 @@ export function stateOf(root: string, app: string) {
   });
   const phases = PHASES.map((p) => ({
     id: p.id, dir: p.dir, title: p.title, gate: p.gate,
-    docs: Object.entries(p.docs).map(([k, file]) => {
-      const abs = findDoc(docsDir, `${p.id}.${k}`);
-      let s: import("node:fs").Stats | null = null;
-      try { s = statSync(abs); } catch { /* missing */ }
-      const rel = `${p.dir}/${file}`;
-      return { key: `${p.id}.${k}`, name: file, file, rel, path: `${docsRel(app)}/${rel}`, exists: !!s?.isFile(), size: s?.size ?? 0, mtime: s?.mtimeMs ?? 0 };
-    })
+    docs: phaseDocs(docsDir, app, p)
   }));
   // the MCP progress log joins the ledger in Activity: every tool call, with its outcome
   const progress = readProgress(root, app, 300).map((e: any) => ({ time: String(e.at ?? ""), kind: `tool ${e.tool}`, detail: `${e.outcome}${e.gate !== undefined ? ` · gate ${e.gate}` : ""}${e.message ? ` · ${String(e.message).slice(0, 200)}` : ""}` }));

@@ -23,8 +23,21 @@ Your AI assistant writes the requirements, plan, test cases, test code and revie
 | Runners | node --test, Vitest, Jest, Playwright, pytest, Maven, Gradle, dotnet test |
 | Requires | Node.js 22 or later and Git, on macOS, Windows or Linux |
 
+## Quick start
+
+1. Install Node.js 22 or later and Git. Check with `node -v`.
+2. Make sure Git can read the repository (it is private): run `gh auth login`, then `gh auth setup-git`.
+3. Open a terminal in the project you want to test and add the server to Claude Code:
+   ```bash
+   claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- npx -y github:sarveshtalele/agentic-qe-mcp
+   ```
+   For another client, see [Claude Desktop](#claude-desktop), [Codex](#codex), [Antigravity](#antigravity) or [VS Code](#vs-code).
+4. Start Claude Code in that project and type `/mcp`. `agentic-qe` must show as connected, with 19 tools.
+5. Ask: *"Run qe_doctor"*, then *"Start an agentic-qe run called shop"*. Follow the [step-by-step guide](#step-by-step-guide).
+
 ## Contents
 
+- [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Install](#install)
 - [Approve or block each tool](#approve-or-block-each-tool)
@@ -33,7 +46,7 @@ Your AI assistant writes the requirements, plan, test cases, test code and revie
 - [Codex](#codex)
 - [Antigravity](#antigravity)
 - [VS Code](#vs-code)
-- [Using it](#using-it)
+- [Step-by-step guide](#step-by-step-guide)
 - [Outputs and progress logs](#outputs-and-progress-logs)
 - [Dashboard](#dashboard)
 - [Skills and their scripts](#skills-and-their-scripts)
@@ -270,23 +283,81 @@ Add `.vscode/mcp.json` to the workspace (on Windows: `"command": "cmd"`, `"args"
 
 The Chat view's tool picker lists each tool with a checkbox to turn it on or off.
 
-## Using it
+## Step-by-step guide
 
-Ask your assistant in plain words, or run the prompts:
+This walks one run from start to release. You talk to your assistant in plain words; the assistant calls the tools. Each step names the prompt you can run instead (in Claude Code, prompts are slash commands such as `/mcp__agentic-qe__qe-start shop`). `shop` is the run name used below: pick any short name.
 
-```text
-/mcp__agentic-qe__qe-start shop        Gate 0: you approve mode, scope, frameworks and the paths it creates
-/mcp__agentic-qe__qe-discover shop
-/mcp__agentic-qe__qe-requirements shop then Gate 1
-/mcp__agentic-qe__qe-plan shop         then Gate 2
-/mcp__agentic-qe__qe-design shop       reviews, then Gate 3
-/mcp__agentic-qe__qe-generate shop     you consent to the test files, code reviews, then Gate 4
-/mcp__agentic-qe__qe-execute shop      you consent to the exact command
-/mcp__agentic-qe__qe-trace shop
-/mcp__agentic-qe__qe-sign shop         Gate 5: the signer approves
-```
+What you do at each step:
 
-Every tool result ends with `Next:`, the step to run next. `qe_status` shows the gates, the ledger and the next step at any time.
+- **Read** what the assistant wrote. The dashboard (step 3) is the easiest place to read it.
+- **Answer the forms** the server shows. There are three kinds: a gate form (*Decision*: approve or reject, and *Your name*, recorded in the ledger), a consent form (*Yes, go ahead*) before files are written into your repository or tests are run, and the sign-off form. Declining any form changes nothing.
+- **Follow `Next:`**. Every tool result ends with the next step. If you lose your place, ask *"Run qe_status for shop"*.
+
+### 1. Check the setup
+
+Ask *"Run qe_doctor"*. It reports the Node version, the server version, the project folder, Git, the test runners it found and whether a run exists. If the project folder is wrong, set `QE_ROOT` (see [Configuration](#configuration)) or pass `root` to the tool.
+
+### 2. Start the run: Gate 0 (Intake)
+
+Ask *"Start an agentic-qe run called shop"*, or run the `qe-start` prompt with `shop`. The server scans the repository and decides the mode: **brownfield** for existing code, **greenfield** for a new project. The gate form shows the mode, the scope, the frameworks and every path the run will create. Approve to create `qe-output/shop/`.
+
+### 3. Open the dashboard
+
+Ask *"Open the agentic-qe dashboard"*. The assistant calls `qe_dashboard` and gives you a local link. Open it in your browser and keep it open: it updates live as the run moves. The overview shows the gates, the next action and any coverage gap that blocks the next gate. See [Dashboard](#dashboard).
+
+### 4. Discover the repository
+
+Ask *"Discover the repository"* (`qe-discover`). The assistant reads the code and the server saves `01-discovery/architecture`: languages, runners and every existing test file. Nothing is approved here.
+
+### 5. Requirements: Gate 1
+
+Ask *"Write the requirements"* (`qe-requirements`). Every requirement must quote the file and line it comes from: the server checks each quote against the repository and refuses the save if one is wrong. In a greenfield run, write user stories first (`qe-stories`). They also produce `test_cases.csv` and `jira_import.csv`.
+
+Read the requirements in the dashboard, under **Gate 1** or **Requirements**. Then ask *"Approve gate 1"*. The server first runs the coverage check. If the check passes, it shows the gate form.
+
+![Gate page](docs/images/dashboard-gate.png)
+
+### 6. Plan: Gate 2
+
+Ask *"Write the test plan"* (`qe-plan`). The plan splits the work into scenarios across unit, integration, API and UI levels, and each scenario names the requirements it covers. The coverage check refuses Gate 2 while a P0 or P1 requirement has no scenario, or a test level has neither scenarios nor a written reason for skipping it. Then ask *"Approve gate 2"*.
+
+### 7. Design: Gate 3
+
+Ask *"Design the test cases"* (`qe-design`), and `qe-data` if the cases need test data. Every case names its plan scenario and has four oracles.
+
+Then get the two reviews, ideally each in a fresh conversation so the reviewer did not write the cases:
+
+- run the `agent-confidence-reviewer` prompt: it scores each case against the repository on a 100-point rubric;
+- run the `agent-coverage-auditor` prompt: it checks that each case really covers its scenario.
+
+The assistant saves each review with `qe_review_save`. Only a score of 100 counts as approved. Fix what the reviews flag, then ask *"Approve gate 3"*.
+
+![Test cases](docs/images/dashboard-cases.png)
+
+### 8. Test code: Gate 4
+
+Ask *"Generate the test code"* (`qe-generate`). Each test file carries the `CASE_ID` of the case it implements. The server shows a consent form listing every file it will write into your repository. It never overwrites an existing test. Run the two reviews again on the code (step 7), then ask *"Approve gate 4"*.
+
+### 9. Run the tests
+
+Ask *"Run the tests"* (`qe-execute`). The consent form shows the exact command, for example `vitest run`. The command runs without a shell, with a time limit. Results and screenshots go to `06-execution/`. If tests fail, ask *"Heal the failing tests"* (`qe-heal`). Healing fixes selectors, fixtures or mocks. The server refuses a healed file that has fewer assertions than before. A real bug stays a failure and appears under **Defects**.
+
+### 10. Trace
+
+Ask *"Build the traceability matrix"* (`qe-trace`). It links each requirement to its cases and their results, and flags P0 and P1 requirements without a test.
+
+![Traceability](docs/images/dashboard-trace.png)
+
+### 11. Sign off: Gate 5
+
+Ask *"Sign off the release"* (`qe-sign`). The signer reads the overview and the verdict, then approves in the sign-off form. The server writes `09-release/signoff` with a SHA-256 integrity block over the run's documents. Download the whole run as a ZIP from the dashboard.
+
+### Changing something later
+
+- **Edit in the dashboard.** Open a document card, choose **Edit**, change the text and **Save** (or Ctrl/Cmd+S). If the document belongs to an approved gate, that gate and every later approved gate reopen. Approve them again, in order.
+- **Edit with the assistant.** Saving through a tool reopens gates in the same way.
+- **Tests changed by hand.** Run `qe-sync`. It maps tests that were added or changed by hand to designed cases.
+- **A rejected gate** records the rejection in the ledger. Fix the documents, then ask to approve again.
 
 ## Outputs and progress logs
 
@@ -328,6 +399,10 @@ It is the plugin's dashboard, served on `127.0.0.1` for one run (the newest, or 
 - **Requirements, test cases, traceability, results, defects, evidence** and **activity** (the ledger merged with the progress log).
 - **Edit and save** any run document from its card (Ctrl+S or Save). An edit to an approved gate's documents reopens it: approve it again with `qe_gate_approve`. Run state, the ledger, gate reports, coverage and reviews are read-only. The page cannot approve anything.
 - **Download ZIP** of the whole run, and a light, dark or automatic theme.
+
+| Editing a document | Requirements | Activity |
+|---|---|---|
+| ![Editor](docs/images/dashboard-edit.png) | ![Requirements](docs/images/dashboard-requirements.png) | ![Activity](docs/images/dashboard-activity.png) |
 
 The link carries an access key, kept in an HttpOnly cookie. Saving also needs a per-start token from the page. Requests for any other Host or Origin are refused. Do not share the link.
 
