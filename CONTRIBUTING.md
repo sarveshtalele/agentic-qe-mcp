@@ -33,6 +33,8 @@ npx playwright install chromium
 4. Commit `build/` together with the source change. `npx github:...` runs the committed build, and CI fails when it does not match (`npm run check:build`).
 5. If you changed a tool, an action or a skill, run `npm run docs` to regenerate [docs/tools.md](docs/tools.md).
 
+The `workflow-engine` branch is kept independent of `main` and is never merged into it. A pull request from it into `main` fails the `no-merge-workflow-engine` check ([.github/workflows/no-merge.yml](.github/workflows/no-merge.yml)), which the `main: no merge from workflow-engine` ruleset requires. Repository admins can bypass rulesets, so the block stops accidental merges, not deliberate ones.
+
 Skills come from the agentic-qe plugin. Change them there, then run `npm run skills` with `PLUGIN_DIR` pointing at a plugin checkout.
 
 ## Style

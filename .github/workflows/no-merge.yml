@@ -1,0 +1,20 @@
+# Created 2026-12-04 IST by agentic-qe-mcp 0.3.0.
+# The workflow-engine branch is kept independent of main: a pull request from it into main fails this check,
+# and the "main: no merge from workflow-engine" ruleset requires the check, so such a pull request cannot be merged.
+name: no-merge
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  no-merge-workflow-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse workflow-engine
+        env:
+          HEAD: ${{ github.head_ref }}
+        run: |
+          if [ "$HEAD" = "workflow-engine" ]; then
+            echo "::error::workflow-engine is kept independent and must not be merged into main."
+            exit 1
+          fi
+          echo "Not from workflow-engine: allowed."

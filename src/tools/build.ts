@@ -62,7 +62,7 @@ function commandFor(runner: Runner, files: string[], root: string): { cmd: strin
     case "node-test": return { cmd: process.execPath, args: ["--test", "--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit", "--test-reporter-destination=results/node-test.xml", ...files], env: {} };
     case "vitest": return { ...node("vitest", "vitest", ["run", "--reporter=default", "--reporter=junit", "--outputFile.junit=results/vitest.xml", ...files]), env: {} };
     case "jest": return { ...node("jest", "jest", ["--ci", "--reporters=default", "--reporters=jest-junit", ...files]), env: { JEST_JUNIT_OUTPUT_DIR: "results", JEST_JUNIT_OUTPUT_NAME: "jest.xml" } };
-    case "playwright": return { ...node("@playwright/test", "playwright", ["test", "--reporter=list,junit", ...files]), env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: "results/playwright.xml" } };
+    case "playwright": return { ...node("@playwright/test", "playwright", ["test", "--reporter=list,junit,html", ...files]), env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: "results/playwright.xml", PLAYWRIGHT_HTML_OUTPUT_DIR: "results/playwright-report", PLAYWRIGHT_HTML_REPORT: "results/playwright-report", PLAYWRIGHT_HTML_OPEN: "never" } };
     case "pytest": return { cmd: WIN ? "python" : "python3", args: ["-m", "pytest", "--junitxml=results/pytest.xml", ...files], env: {} };
     case "maven": return { cmd: WIN ? "mvn.cmd" : "mvn", args: ["-q", "test"], env: {} };
     case "gradle": return { cmd: existsSync(join(root, WIN ? "gradlew.bat" : "gradlew")) ? join(root, WIN ? "gradlew.bat" : "gradlew") : WIN ? "gradle.bat" : "gradle", args: ["test"], env: {} };
@@ -189,13 +189,14 @@ export function registerBuild(server: McpServer) {
     const status = res.timedOut ? "TIMEOUT" : !reports.length ? "INCONCLUSIVE" : totals.failed ? "FAIL" : "PASS";
     const body = {
       runner, command: shown, exitCode: res.code, durationMs: res.ms, status, totals, reports: reports.map((x) => x.path),
+      htmlReport: runner === "playwright" && existsSync(join(root, "results/playwright-report/index.html")) ? "results/playwright-report/index.html" : undefined,
       cases: [...byCase].map(([caseId, st]) => ({ caseId, status: st })),
       tests: cases.map((c) => ({ testName: c.testName, className: c.className, caseId: c.caseId, status: c.status, durationMs: c.durationMs })),
       failures: reports.flatMap((x) => x.report.failures).slice(0, 100),
       notRun: [...designed].filter((id) => !byCase.has(id)),
       outputTail: res.out.slice(-4000)
     };
-    const md = [`# Execution: ${app}`, "", `**${status}** · \`${shown}\` · exit ${res.code} · ${Math.round(res.ms / 1000)}s`, "", `Tests ${totals.total} · passed ${totals.passed} · failed ${totals.failed} · skipped ${totals.skipped}`, "",
+    const md = [`# Execution: ${app}`, "", `**${status}** · \`${shown}\` · exit ${res.code} · ${Math.round(res.ms / 1000)}s`, "", `Tests ${totals.total} · passed ${totals.passed} · failed ${totals.failed} · skipped ${totals.skipped}`, "", ...(body.htmlReport ? [`HTML report: \`${body.htmlReport}\` (open with \`npx playwright show-report results/playwright-report\`)`, ""] : []),
       table(body.cases.map((c) => ({ case: c.caseId, status: c.status }))), ...(body.notRun.length ? ["", `Designed cases with no result: ${body.notRun.join(", ")}`] : []),
       ...(body.failures.length ? ["", "## Failures", "", ...body.failures.map((f) => `- **${f.testName}**: ${f.failureMessage.split("\n")[0].slice(0, 300)}`)] : []), "", "## Output (tail)", "", "```", body.outputTail.slice(-2000), "```"].join("\n");
     const p = writeDoc(ctxOf(root, app), "execution", "summary", body, md);

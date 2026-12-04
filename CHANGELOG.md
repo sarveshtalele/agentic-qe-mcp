@@ -17,6 +17,8 @@ The server is now an engine that runs skills as a deterministic workflow. Skills
 - Layout: `assets/` is gone; `skills/`, `agents/`, `hooks/` and `workflows/` sit at the package root (npm and `.mcpb`).
 - Fixed: brownfield requirement evidence now needs file, line and quote; editing a generated test after Gate 4 reopens Gate 4; the sign-off integrity block covers the ledger; the dashboard's editor and untrusted-ledger notes say what the server does; two test names carried the wrong SPEC ids.
 - Fixed after a full run on a real repository: the dashboard's Results view shows the server's execution run; the next step comes from the workflow, so a run with no failures is complete; a design or code review no longer counts once its case or test changes (SPEC-032); a workflow step's result has one next hint, a "Workflow:" note naming the next step; the Activity view labels lifecycle actions as actions; the bundled skill texts name server forms and `skill_run` instead of typed approvals, `$ARGUMENTS`, Codex notes and script command lines; the README states the review verdict bands as they are.
+- Playwright runs write an HTML report to `results/playwright-report/` next to the JUnit XML; the execution summary names it. The runner's `--reporter` flag had replaced the project's own reporters, so no HTML report was written.
+- The `workflow-engine` branch stays independent of `main`: a pull request from it into `main` fails a required check (CONTRIBUTING).
 - Docs: SPEC-070 to SPEC-074, README sections on the workflow and on adding skills, hooks and workflows, and corrections to SPEC-025, 041, 042, 044 and 045.
 
 ## 0.2.1 (2026-12-04)
