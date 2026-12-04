@@ -70,7 +70,7 @@ Five minutes, with Claude Code as the client. Each step is explained under [Inst
    ```bash
    npx -y github:sarveshtalele/agentic-qe-mcp --version
    ```
-4. In the project you want to test, add the server to Claude Code.
+4. In the project you want to test, add the server to Claude Code (for all projects instead, use `--scope user`: see [one project or all projects](#4-add-it-to-your-client-one-project-or-all-projects)).
 
    macOS and Linux:
    ```bash
@@ -143,15 +143,76 @@ Other commands:
 | `npx -y github:sarveshtalele/agentic-qe-mcp --help` | Prints the help, with the line to add it to Claude Code |
 | `npx -y github:sarveshtalele/agentic-qe-mcp dashboard . 0` | Serves the dashboard for the current folder on a free port; stop with Ctrl+C |
 
-### 4. Add it to your client
+### 4. Add it to your client: one project or all projects
 
-| Client | Section |
-|---|---|
-| Claude Code (CLI, desktop app, IDE extensions) | [Claude Code](#claude-code) |
-| Claude Desktop (chat app) | [Claude Desktop](#claude-desktop): one-click `.mcpb` extension |
-| Codex (CLI, IDE, app) | [Codex](#codex) |
-| Antigravity | [Antigravity](#antigravity) |
-| VS Code (Copilot Chat) | [VS Code](#vs-code) |
+Choose where the server is available:
+
+- **Project:** only in one repository. The config file lives in the repository, so you can commit it and everyone who clones the repository gets the server.
+- **Global:** in every project you open, for you only. The config lives in your home folder.
+
+| Client | Project | Global |
+|---|---|---|
+| Claude Code | `.mcp.json` in the repository (`--scope project`), or private to you in this project (`--scope local`) | `~/.claude.json` (`--scope user`) |
+| Codex | `.codex/config.toml` in the repository (trusted projects) | `~/.codex/config.toml` |
+| Antigravity | `.agents/mcp_config.json` in the workspace | `~/.gemini/config/mcp_config.json` |
+| VS Code | `.vscode/mcp.json` in the workspace | your user profile's `mcp.json` |
+| Claude Desktop | (no projects: set `QE_ROOT` to the repository) | Settings > Extensions |
+
+#### Claude Code: project or global
+
+Run these in the repository you want to test. On Windows, replace `-- npx` with `-- cmd /c npx`.
+
+Project, shared through Git (writes `.mcp.json`; commit it):
+
+```bash
+claude mcp add --scope project --env AGENTIC_QE_MCP_SCOPE=project --transport stdio agentic-qe -- npx -y github:sarveshtalele/agentic-qe-mcp
+```
+
+Project, only for you (nothing is committed):
+
+```bash
+claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- npx -y github:sarveshtalele/agentic-qe-mcp
+```
+
+Global, every project you open:
+
+```bash
+claude mcp add --scope user --env AGENTIC_QE_MCP_SCOPE=user --transport stdio agentic-qe -- npx -y github:sarveshtalele/agentic-qe-mcp
+```
+
+Check with `claude mcp list`. Remove with `claude mcp remove agentic-qe --scope <project|local|user>`.
+
+#### Codex: project or global
+
+Global (writes `~/.codex/config.toml`; on Windows, replace `-- npx` with `-- cmd /c npx`):
+
+```bash
+codex mcp add agentic-qe --env AGENTIC_QE_MCP_SCOPE=user -- npx -y github:sarveshtalele/agentic-qe-mcp
+```
+
+Project: put the `[mcp_servers.agentic-qe]` block from [Codex](#codex) in `.codex/config.toml` at the repository root, with `env = { QE_ROOT = "/ABS/PATH/to/the/repo", AGENTIC_QE_MCP_SCOPE = "project" }`. Codex reads it once you trust the project.
+
+#### Antigravity: project or global
+
+Global: add the block from [Antigravity](#antigravity) to `~/.gemini/config/mcp_config.json` (on Windows `%USERPROFILE%\.gemini\config\mcp_config.json`), with `QE_ROOT` set to the repository.
+
+Project: put the same block in `.agents/mcp_config.json` at the workspace root.
+
+#### VS Code: project or global
+
+Project: commit `.vscode/mcp.json` from [VS Code](#vs-code).
+
+Global (macOS and Linux shell):
+
+```bash
+code --add-mcp '{"name":"agentic-qe","command":"npx","args":["-y","github:sarveshtalele/agentic-qe-mcp"]}'
+```
+
+On Windows, open the Command Palette, run **MCP: Add Server**, choose **Command (stdio)**, enter `cmd /c npx -y github:sarveshtalele/agentic-qe-mcp`, name it `agentic-qe` and choose **Global**.
+
+#### Claude Desktop: project or global
+
+Claude Desktop has only global servers. Install the `.mcpb` extension from the [releases](https://github.com/sarveshtalele/agentic-qe-mcp/releases) and pick the project folder when it asks. See [Claude Desktop](#claude-desktop).
 
 **Windows.** Most clients start a server without a shell, and on Windows `npx` is a `.cmd` file that cannot start that way: the client reports `spawn npx ENOENT` or the server never connects. Use `cmd` as the command and put `/c npx` before the arguments. Each client section shows the Windows form. In JSON and TOML, write paths with forward slashes (`C:/Users/you/repo`) or doubled backslashes.
 
@@ -491,7 +552,7 @@ The plugin scripts that read the plugin's own run layout are not shipped. The se
 
 | Symptom | Cause and fix |
 |---|---|
-| Run in a terminal, the server prints its help and exits (older versions printed `running on stdio` and seemed to hang) | Expected. It is an MCP server: your client starts it and talks to it over stdin. Add it to a client ([Installation](#4-add-it-to-your-client)) instead of running it by hand. |
+| Run in a terminal, the server prints its help and exits (older versions printed `running on stdio` and seemed to hang) | Expected. It is an MCP server: your client starts it and talks to it over stdin. Add it to a client ([Installation](#4-add-it-to-your-client-one-project-or-all-projects)) instead of running it by hand. |
 | `'npx' is not recognized` or `command not found: npx` | Node.js is not installed, or the terminal was opened before the install. Install Node.js 22+ and open a new terminal. |
 | `agentic-qe-mcp needs Node.js 22 or later` | Your client found an older Node. Update Node, or point the client's `command` at the full path of Node 22's `npx`. |
 | `npm error code 128`, `Repository not found`, `Permission denied (publickey)` or a password prompt | Git cannot read the private repository. Run `gh auth login` and `gh auth setup-git`, then check with `git ls-remote https://github.com/sarveshtalele/agentic-qe-mcp.git`. |
