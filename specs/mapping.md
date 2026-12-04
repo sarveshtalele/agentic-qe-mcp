@@ -23,7 +23,7 @@
 | `/qe-sync` | tool `qe_sync`, prompt `qe-sync` | none | `05-generation/manifest`, `sync-report` | SPEC-033 |
 | `/qe-sign` | tool `qe_sign`, prompt `qe-sign` | 5 | `09-release/signoff` | SPEC-045 |
 | `/qe-doctor` | tool `qe_doctor` | none | none (read-only) | SPEC-060 |
-| `/qe-panel`, dashboard | tool `qe_status`, resource `qe://{app}/coverage-map` | none | `status` | SPEC-053 |
+| `/qe-panel`, dashboard | skill `qe-panel` (actions `qe_status`, `qe_gate_check`, `qe_gate_approve`), tool `qe_dashboard`, tool `workflow_status`, resource `qe://{app}/coverage-map` | none | `status` | SPEC-053, 054, 073 |
 
 ## Hooks and guardrails
 

@@ -1,4 +1,4 @@
-// agentic-qe-mcp: copied from the plugin's skills/qe-panel/scripts/dashboard-ui.ts. Changes: commands are MCP tool names,
+// agentic-qe-mcp: copied from the plugin's skills/qe-panel/scripts/dashboard-ui.ts. Changes: commands are skill names and workflow steps,
 // approvals are described as the gate form of the MCP client, evidence paths are under qe-output/<app>/, and the overview
 // no longer calls add() on an array (the plugin's blank overview, "el.appendChild is not a function").
 // The dashboard's browser side: page, stylesheet and script as strings, served by dashboard.ts.
@@ -310,7 +310,7 @@ function nextGate() { for (var i = 0; i < S.gates.length; i++) if (S.gates[i].st
 // why every gate reads pending: an untrusted ledger is ignored, and the page must say so
 function trustNote() {
   if (!S.trust || S.trust.trusted || S.gates.some(function (g) { return g.recorded; }) || /no \.qe/.test(S.trust.reason || '')) return null;
-  return note('bad', 'Approvals not shown: the ledger is not trusted', S.trust.reason + '. Gates read as pending until this is fixed. Run the qe_doctor tool. Do not edit run state by hand.');
+  return note('bad', 'Approvals not shown: the ledger is not trusted', S.trust.reason + '. Gate states are read from the recorded decisions and are not verified while the ledger is broken. The qe_status action shows where it breaks. Do not edit run state by hand.');
 }
 function coverageNote() {
   var c = S.coverage;
@@ -384,7 +384,7 @@ function viewOverview() {
   var action = h('div');
   if (ng) add(action, [h('div', { text: 'Gate ' + ng.gate + ' (' + ng.name + ') is ' + ng.status.toLowerCase() + '. Review its artifacts, then ask your agent to call this tool and answer its form:' }), cmdBox('Approve', ng.phrase), h('a', { href: '#/gate/' + ng.gate, class: 'btn', style: null }, 'Open Gate ' + ng.gate)]);
   else add(action, h('div', { text: 'All gates are approved.' }));
-  if (ns) add(action, [h('div', { class: 'muted', text: 'Next step in the pipeline:' }), cmdBox('MCP tool', ns)]);
+  if (ns) add(action, [h('div', { class: 'muted', text: 'Next step in the pipeline:' }), cmdBox('Skill (workflow_next runs it)', ns)]);
   out.push(note(ng && ng.status === 'REOPENED' ? 'warn' : 'info', 'Next action', action));
   var kpis = h('div', { class: 'kpis' });
   [['Requirements', S.requirements.length, '#/requirements'], ['Test cases', S.cases.length, '#/cases'], ['Passed', c.by.PASS, hashOf('cases', { status: 'PASS' }), 'ok'], ['Failed', c.by.FAIL, hashOf('cases', { status: 'FAIL' }), c.by.FAIL ? 'bad' : ''], ['Defects', S.defects.length, '#/defects', S.defects.length ? 'bad' : ''], ['Screenshots', (S.evidence || { valid: [] }).valid.length, '#/evidence']].concat(S.confidence && (S.confidence.design || S.confidence.code) ? [['Low-confidence cases', S.cases.filter(function (x) { var k = confOf(x); return k && k.low; }).length, hashOf('cases', { conf: 'Low confidence' }), ''], [S.confidence.design ? 'Average design confidence' : 'Average test confidence', (S.confidence.design || S.confidence.code).average, '#/cases']] : [['Confidence', 'Not reviewed', '#/cases']]).forEach(function (k) {
@@ -500,7 +500,7 @@ function buildEditor(body, f, after) {
       var n = h('div', null, 'Saved ' + f.path + '.');
       if (r.reopened.length) {
         add(n, h('div', { text: 'Reopened ' + r.reopened.map(function (g) { return 'Gate ' + g; }).join(', ') + '. Re-approve each in your MCP client, in order:' }));
-        r.reopened.forEach(function (g) { add(n, cmdBox('Gate ' + g, g === 0 ? 'qe_start app ' + (S.app || '<app>') : 'qe_gate_approve gate ' + g)); });
+        r.reopened.forEach(function (g) { add(n, cmdBox('Gate ' + g, 'workflow_next app ' + (S.app || '<app>') + ' (step ' + (g === 0 ? 'start' : g === 5 ? 'sign' : 'gate-' + g) + ')')); });
       }
       editor = null; toast('Saved');
       after(note(r.reopened.length ? 'warn' : 'ok', 'Saved', n));
@@ -513,7 +513,7 @@ function buildEditor(body, f, after) {
   ta.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
   body.textContent = '';
   add(body, [h('div', { class: 'toolbar' }, h('div', null, h('strong', { text: 'Editing' }), ' ', h('span', { class: 'muted', text: f.path })), h('div', null, mark, ' ', h('button', { class: 'btn', type: 'button', onclick: save }, 'Save'), ' ', h('button', { class: 'btn secondary', type: 'button', onclick: function () { if (editor && editor.dirty && !confirm('Discard unsaved changes?')) return; editor = null; after(null); } }, 'Cancel'))),
-    note('info', null, 'Ctrl/Cmd+S saves. Saving reopens this gate and every later approved gate; you then re-approve them in order.'), msg,
+    note('info', null, 'Ctrl/Cmd+S saves. Saving reopens the approved gate whose documents changed; you then approve it again.'), msg,
     h('div', { class: 'editor' }, h('div', null, h('div', { class: 'label', text: f.kind === 'json' ? 'JSON source' : 'Markdown source' }), ta), h('div', null, h('div', { class: 'label', text: 'Preview' }), prev))]);
   paint(); editor.dirty = false;
 }
@@ -558,7 +558,7 @@ function viewGate(r) {
   var act = h('div');
   if (g.status === 'APPROVED') add(act, h('div', { text: 'Approved ' + when(g.timestamp) + (g.recorded ? ' (recorded in the gate report; this folder has no run ledger).' : '.') }));
   else add(act, [h('div', { text: g.status === 'REOPENED' ? 'A document in this gate was edited after approval. Review it, then approve again:' : 'Review the artifacts below, then ask your agent to call:' }), cmdBox('Approve', g.phrase)]);
-  add(act, [h('div', { class: 'muted', text: 'Tool that produces these artifacts:' }), cmdBox('MCP tool', g.cmd), h('div', { class: 'muted', text: 'Approvals come only from your answer to the gate form in your MCP client. This page cannot approve.' })]);
+  add(act, [h('div', { class: 'muted', text: 'Skill that produces these artifacts:' }), cmdBox('Skill', g.cmd), h('div', { class: 'muted', text: 'Approvals come only from your answer to the gate form in your MCP client. This page cannot approve.' })]);
   out.push(note(g.status === 'APPROVED' ? 'ok' : g.status === 'REOPENED' ? 'warn' : g.status === 'REJECTED' ? 'bad' : 'info', g.status === 'APPROVED' ? 'Gate approved' : 'Approval needed', act));
   if (g.gate === 5) guardrailProblems().forEach(function (p) { out.push(note('bad', 'Screenshot guardrail', p)); });
   var rep = reportOf(g.gate);

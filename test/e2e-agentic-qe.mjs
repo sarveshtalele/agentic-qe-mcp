@@ -8,6 +8,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { route } from "./route.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(process.argv[2] ?? join(here, "..", ".e2e", "agentic-qe"));
@@ -26,7 +27,7 @@ await client.connect(new StdioClientTransport({ command: process.execPath, args:
 
 async function step(name, args, ...formAnswers) {
   answers.push(...formAnswers);
-  const r = await client.callTool({ name, arguments: { app: APP, ...args } });
+  const r = await client.callTool(route(name, { app: APP, ...args }));
   const text = r.content.map((c) => c.text).join("\n");
   console.log(`\n=== ${name}${r.isError ? " (refused)" : ""}\n${text}`);
   if (r.isError || r.structuredContent?.ok === false) throw new Error(`${name} did not complete`);

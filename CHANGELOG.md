@@ -5,6 +5,19 @@
 -->
 # Changelog
 
+## 0.3.0 (2026-12-04)
+
+The server is now an engine that runs skills as a deterministic workflow. Skills, agents, hooks and workflows are files.
+
+- **8 generic tools replace the 19 phase tools**: `workflow_next`, `workflow_submit`, `workflow_status`, `workflow_list`, `skill_run`, `skill_list`, plus `qe_doctor` and `qe_dashboard`. The 18 lifecycle actions keep their names, schemas and checks and run through `skill_run` or a workflow step. Clients that allowed or blocked the old tool names need their settings updated (README).
+- **Workflows**: `workflows/qe-lifecycle.json` is the plugin's lifecycle as 17 steps. The server picks the current step from what is on disk and refuses any other; gate steps ask the person; a failed run makes the heal step apply.
+- **Skills**: the plugin's 15 command skills (`qe-start` ... `qe-sign`) join the 11 capability skills, each with a `skill.json` naming its actions and read-only scripts. The server runs skill scripts itself (no shell, 120 s, inside the repository); scripts that may write ask the person first.
+- **Hooks**: `hooks/hooks.json` with `step.before/after` and `script.before/after`. Shipped: `no-secrets` and `ledger`. A `.before` hook that denies or fails stops the call.
+- **Add your own** skills, agents, hooks and workflows with `AGENTIC_QE_MCP_EXTRA_DIR`; broken files stop the server at start.
+- Layout: `assets/` is gone; `skills/`, `agents/`, `hooks/` and `workflows/` sit at the package root (npm and `.mcpb`).
+- Fixed: brownfield requirement evidence now needs file, line and quote; editing a generated test after Gate 4 reopens Gate 4; the sign-off integrity block covers the ledger; the dashboard's editor and untrusted-ledger notes say what the server does; two test names carried the wrong SPEC ids.
+- Docs: SPEC-070 to SPEC-074, README sections on the workflow and on adding skills, hooks and workflows, and corrections to SPEC-025, 041, 042, 044 and 045.
+
 ## 0.2.1 (2026-12-04)
 
 - Run by a person in a terminal, the server prints its help and exits instead of waiting silently on stdin, which looked like a hang on Windows. MCP clients pipe stdin, so they are not affected.

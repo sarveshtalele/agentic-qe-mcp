@@ -24,14 +24,16 @@ Your AI assistant writes the requirements, plan, test cases, test code and revie
 - **Runs your tests.** node --test, Vitest, Jest, Playwright, pytest, Maven, Gradle and dotnet test, from an allowlist, without a shell, after you consent to the exact command.
 - **Live dashboard.** Gates, requirements, cases, traceability, results, defects, evidence and activity. Edit and save documents from the page; download the run as a ZIP.
 - **Audit trail.** A hash-chained ledger, a per-run progress log of every tool call, and a SHA-256 integrity block at sign-off.
+- **Skills, hooks and workflows as data.** The lifecycle is a JSON workflow of skills that the server runs in order: it picks the step, the model only writes its content. Each skill also runs on its own. Add a skill, hook or workflow by adding files: no code change.
 - **Any client, any OS.** One `npx` command, no clone, no build. Per-tool approve or block in every client. macOS, Windows and Linux, tested in CI.
 
 | | |
 |---|---|
 | Install | `npx -y github:sarveshtalele/agentic-qe-mcp`: no clone, no build |
-| Tools | 19: lifecycle, analysis, build, release, dashboard ([reference](docs/tools.md)) |
-| Prompts | 23: `qe-<phase>` for each step, `agent-<name>` for each reviewer and specialist |
-| Skills | 11, served through the MCP skills extension, with 15 scripts that run with plain `node` |
+| Tools | 8: `workflow_next`, `workflow_submit`, `workflow_status`, `workflow_list`, `skill_run`, `skill_list`, `qe_doctor`, `qe_dashboard` ([reference](docs/tools.md)) |
+| Skills | 26: 15 command skills (`qe-start` ... `qe-sign`, one per lifecycle step) and 11 capability skills, with 15 scripts the server runs |
+| Workflow | `qe-lifecycle`: 17 steps, 6 gates, run by the server in order |
+| Prompts | 24: `qe-<phase>` for each command skill, `agent-<name>` for each reviewer and specialist |
 | Outputs | `qe-output/<app>/NN-phase/<doc>.json` + `.md`, ledger, coverage map, progress log |
 | Protocol | MCP 2026-07-28 over stdio (2025-era clients are served too), TypeScript SDK v2 |
 | Requires | Node.js 22 or later and Git |
@@ -41,6 +43,7 @@ Your AI assistant writes the requirements, plan, test cases, test code and revie
 - [Quick start](#quick-start)
 - [Installation](#installation)
 - [How it works](#how-it-works)
+- [Add your own skills, hooks and workflows](#add-your-own-skills-hooks-and-workflows)
 - [Approve or block each tool](#approve-or-block-each-tool)
 - Clients: [Claude Code](#claude-code) · [Claude Desktop](#claude-desktop) · [Codex](#codex) · [Antigravity](#antigravity) · [VS Code](#vs-code)
 - [Step-by-step guide](#step-by-step-guide)
@@ -80,7 +83,7 @@ Five minutes, with Claude Code as the client. Each step is explained under [Inst
    ```bash
    claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- cmd /c npx -y github:sarveshtalele/agentic-qe-mcp
    ```
-5. Start `claude` in that project and type `/mcp`: `agentic-qe` shows as connected with 19 tools. Then ask *"Start an agentic-qe run called shop"* and follow the [step-by-step guide](#step-by-step-guide).
+5. Start `claude` in that project and type `/mcp`: `agentic-qe` shows as connected with 8 tools. Then ask *"Start an agentic-qe run called shop"* and follow the [step-by-step guide](#step-by-step-guide).
 
 > **Do not run the server by hand to "start" it.** Your MCP client starts it and talks to it over stdin and stdout. Run in a terminal without arguments, it prints its help and exits. That is expected, not a hang.
 
@@ -224,27 +227,63 @@ Without a tag you get the newest commit on `main`. To fix the version, add a tag
 
 ```mermaid
 flowchart LR
-  A[qe_start<br/>Gate 0] --> B[qe_discover] --> C[requirements<br/>Gate 1] --> D[plan<br/>Gate 2] --> E[design + reviews<br/>Gate 3] --> F[tests + code reviews<br/>Gate 4] --> G[execute / heal] --> H[trace] --> I[qe_sign<br/>Gate 5]
+  A[start<br/>Gate 0] --> B[discover] --> C[requirements] --> G1{{Gate 1}} --> D[plan] --> G2{{Gate 2}} --> E[design + reviews] --> G3{{Gate 3}} --> F[test code + reviews] --> G4{{Gate 4}} --> X[execute / heal] --> H[trace] --> I[sign<br/>Gate 5]
 ```
 
-1. The model reads the repository with the `qe-<phase>` prompt and writes that phase's content.
-2. The matching tool checks it by code. Evidence must exist in the repository, ids must be valid, the rubric arithmetic must add up and every scenario must be covered. The tool then saves it.
-3. At each gate the server runs the coverage check. If the check passes, it asks the person to approve or reject.
-4. Approval is recorded in a hash-chained ledger with a fingerprint of the approved documents. A later edit reopens the gate.
+The server is an engine. Skills (`skills/`), agents (`agents/`), hooks (`hooks/`) and workflows (`workflows/`) are files it loads; `workflows/qe-lifecycle.json` is the plugin's lifecycle as 17 steps.
+
+1. The model calls `workflow_next {app}`. The server decides the current step from what is on disk: gates approved, documents saved, the last test result.
+2. For a step the model writes (requirements, plan, cases, test code, reviews), `workflow_next` returns the skill's instructions, the agents to use and the input schema. The model sends its work back with `workflow_submit {app, step, input}`. The server refuses any step but the current one.
+3. The step's action checks the input by code. Evidence must exist in the repository, ids must be valid, the rubric arithmetic must add up and every scenario must be covered. Then it saves JSON and Markdown.
+4. At a gate step the server runs the coverage check. If the check passes, it asks the person to approve or reject. Approval is recorded in a hash-chained ledger with a fingerprint of the approved documents; a later edit reopens the gate and makes its step current again.
+5. Hooks run around every step and script (`step.before/after`, `script.before/after`). A `.before` hook can stop the call.
+
+Each skill also runs on its own with `skill_run`: `{skill}` returns its instructions, `{skill, app, input}` runs its action with the same checks and gates, and `{skill, script, args}` has the server run one of its scripts.
+
+| You want to | Call |
+|---|---|
+| Run the lifecycle | `workflow_next {app}`, then `workflow_submit {app, step, input}`; repeat |
+| See where a run stands | `workflow_status {app}`, or `skill_run {skill: "qe-panel", app, input: {}}` |
+| Run one step on its own | `skill_run {skill: "qe-plan", app, input}` |
+| Run a skill script | `skill_run {skill: "planning-tests", script: "calculate-risk", args: [...]}` |
+| Open the dashboard | `qe_dashboard` |
 
 See [docs/architecture.md](docs/architecture.md) for the diagrams.
 
+## Add your own skills, hooks and workflows
+
+Put them in a folder and point the server at it with `AGENTIC_QE_MCP_EXTRA_DIR=<folder>`. The folder has the same layout as the package; a skill there with a package skill's name replaces it. The server checks every file at start and refuses to start on a broken one, so mistakes show up at once, not mid-run.
+
+```text
+<folder>/
+  skills/my-skill/SKILL.md          instructions (frontmatter: name, description)
+  skills/my-skill/skill.json        {"actions": ["qe_plan_save"], "readOnlyScripts": ["scan"]}  (optional)
+  skills/my-skill/scripts/scan.mjs  run by the server with node; not read-only means it asks the person first
+  agents/my-reviewer.md             becomes the agent-my-reviewer prompt
+  hooks/hooks.json                  {"hooks": {"step.before": [{"module": "./policy.mjs"}]}}
+  hooks/policy.mjs                  export default (e) => (e.action === "qe_tests_execute" ? { deny: "no test runs here" } : undefined)
+  workflows/my-flow.json            {"name": "my-flow", "description": "...", "steps": [...]}
+```
+
+- **Skill.** A folder with `SKILL.md`. `skill.json` lists the actions it may run (any of the 18 in [docs/tools.md](docs/tools.md)) and which scripts only read.
+- **Hook.** An ES module whose default export gets the event (`event`, `app`, `root`, `workflow`, `step`, `skill`, `action` or `script`, `args`, `ok`) plus `findSecret` and `ledger(detail)`. Return `{deny: "reason"}` from a `.before` hook to stop the call. A `.before` hook that throws also stops it.
+- **Workflow step.** One of:
+  - `{"id", "skill", "action", "args"?, "agents"?, "auto"?, "when"?, "done"}`: the model writes the input (or, with `"auto": true`, the server runs it).
+  - `{"id", "gate": 1-4}`: the coverage check, then the person's form.
+  - `{"id", "skill", "script", "scriptArgs": ["{app}"], "done"}`: the server runs a skill script.
+
+  `done` is read from disk: `{"gate": n}`, `{"doc": "plan.plan"}`, `{"docs": [...]}`, `{"executionPassed": true}`. `when` skips a step: `{"mode": "greenfield"}` or `{"executionFailed": true}`.
+
 ## Approve or block each tool
 
-Every client lists the server's 19 tools one by one, and each client lets you allow, ask for or block each one. The gate, file-write and test-run forms come from the server itself, so they appear whatever you choose here. A sensible default:
+Every client lists the server's 8 tools and lets you allow, ask for or block each one. The gate, file-write, script and test-run forms come from the server itself, so they appear whatever you choose here. A sensible default:
 
 | Group | Tools | Suggested setting |
 |---|---|---|
-| Read and report | `qe_status`, `qe_gate_check`, `qe_doctor`, `qe_dashboard` | Allow (they only refresh status and coverage files) |
-| Save checked documents | `qe_discover`, `qe_stories_save`, `qe_requirements_save`, `qe_plan_save`, `qe_design_save`, `qe_data_save`, `qe_review_save`, `qe_heal_save`, `qe_trace`, `qe_sync` | Ask, or allow once you trust the flow (they write under `qe-output/<app>/` only) |
-| Change the run or the repository | `qe_start`, `qe_gate_approve`, `qe_tests_save`, `qe_tests_execute`, `qe_sign` | Ask every time (they also show the server's own form) |
+| Read and report | `workflow_status`, `workflow_list`, `skill_list`, `qe_doctor`, `qe_dashboard` | Allow |
+| Do the work | `workflow_next`, `workflow_submit`, `skill_run` | Ask, or allow once you trust the flow (approvals, writes to your repository and test runs still ask through the server's forms) |
 
-Block a tool to hide it from the model, for example `qe_tests_execute` when nobody may run tests from the assistant.
+To block one action, for example running tests from the assistant, add a `step.before` hook that denies it (see [Add your own skills, hooks and workflows](#add-your-own-skills-hooks-and-workflows)). Blocking `skill_run` and `workflow_*` in the client stops all work.
 
 ## Claude Code
 
@@ -299,12 +338,11 @@ Keep an option such as `--transport stdio` between `--env` and the server name. 
   "enabledMcpjsonServers": ["agentic-qe"],
   "permissions": {
     "allow": [
-      "mcp__agentic-qe__qe_status", "mcp__agentic-qe__qe_gate_check",
+      "mcp__agentic-qe__workflow_status", "mcp__agentic-qe__workflow_list", "mcp__agentic-qe__skill_list",
       "mcp__agentic-qe__qe_doctor", "mcp__agentic-qe__qe_dashboard"
     ],
     "ask": [
-      "mcp__agentic-qe__qe_start", "mcp__agentic-qe__qe_gate_approve",
-      "mcp__agentic-qe__qe_tests_save", "mcp__agentic-qe__qe_tests_execute", "mcp__agentic-qe__qe_sign"
+      "mcp__agentic-qe__workflow_next", "mcp__agentic-qe__workflow_submit", "mcp__agentic-qe__skill_run"
     ],
     "deny": []
   }
@@ -318,7 +356,7 @@ Check with `claude mcp list`, or `/mcp` inside Claude Code: it lists each tool. 
 
 ## Claude Desktop
 
-**As an extension (one click).** Download `agentic-qe.mcpb` from the repository's [Releases](https://github.com/sarveshtalele/agentic-qe-mcp/releases), or build it with `npm run pack:mcpb`. Then double-click it, or drag it into Claude Desktop, or use **Settings > Extensions > Advanced settings > Install Extension**. Claude Desktop shows the 19 tools before you install and asks for the **project folder** (the repository under test) and the progress-log scope. The extension bundles the server in one file: it needs Node.js 22 but no npx and no GitHub access.
+**As an extension (one click).** Download `agentic-qe.mcpb` from the repository's [Releases](https://github.com/sarveshtalele/agentic-qe-mcp/releases), or build it with `npm run pack:mcpb`. Then double-click it, or drag it into Claude Desktop, or use **Settings > Extensions > Advanced settings > Install Extension**. Claude Desktop shows the 8 tools before you install and asks for the **project folder** (the repository under test) and the progress-log scope. The extension bundles the server in one file: it needs Node.js 22 but no npx and no GitHub access.
 
 After install, the extension appears under **Settings > Extensions** with its tools listed. Turn tools on or off there, and set whether each one needs your approval. The available controls depend on your Claude Desktop version.
 
@@ -356,12 +394,12 @@ env = { AGENTIC_QE_MCP_SCOPE = "user" }
 startup_timeout_sec = 120             # the first npx download can take a while
 tool_timeout_sec = 900                # test runs; the default is 60 s
 default_tools_approval_mode = "prompt"
-# enabled_tools = ["qe_status", "qe_start"]   # allow list: only these are offered
-# disabled_tools = ["qe_tests_execute"]       # deny list, applied after enabled_tools
+# enabled_tools = ["workflow_status", "workflow_next"]   # allow list: only these are offered
+# disabled_tools = ["skill_run"]                         # deny list, applied after enabled_tools
 
-[mcp_servers.agentic-qe.tools.qe_status]
+[mcp_servers.agentic-qe.tools.workflow_status]
 approval_mode = "auto"
-[mcp_servers.agentic-qe.tools.qe_gate_check]
+[mcp_servers.agentic-qe.tools.skill_list]
 approval_mode = "auto"
 [mcp_servers.agentic-qe.tools.qe_doctor]
 approval_mode = "auto"
@@ -417,13 +455,13 @@ The Chat view's tool picker lists each tool with a checkbox to turn it on or off
 
 ## Step-by-step guide
 
-This walks one run from start to release. You talk to your assistant in plain words; the assistant calls the tools. Each step names the prompt you can run instead (in Claude Code, prompts are slash commands such as `/mcp__agentic-qe__qe-start shop`). `shop` is the run name used below: pick any short name.
+This walks one run from start to release. You talk to your assistant in plain words, for example *"Run the agentic-qe workflow for shop"*; the assistant calls `workflow_next` and `workflow_submit` until the workflow is complete, and stops at each form for you. Each step below names the skill it runs and the prompt you can run instead (in Claude Code, prompts are slash commands such as `/mcp__agentic-qe__qe-start shop`). `shop` is the run name used below: pick any short name.
 
 What you do at each step:
 
 - **Read** what the assistant wrote. The dashboard (step 3) is the easiest place to read it.
 - **Answer the forms** the server shows. There are three kinds: a gate form (*Decision*: approve or reject, and *Your name*, recorded in the ledger), a consent form (*Yes, go ahead*) before files are written into your repository or tests are run, and the sign-off form. Declining any form changes nothing.
-- **Follow `Next:`**. Every tool result ends with the next step. If you lose your place, ask *"Run qe_status for shop"*.
+- **Follow the workflow**. Every submitted step names the next one. If you lose your place, ask *"Show the workflow status for shop"* (`workflow_status`).
 
 ### 1. Check the setup
 
@@ -462,7 +500,7 @@ Then get the two reviews, ideally each in a fresh conversation so the reviewer d
 - run the `agent-confidence-reviewer` prompt: it scores each case against the repository on a 100-point rubric;
 - run the `agent-coverage-auditor` prompt: it checks that each case really covers its scenario.
 
-The assistant saves each review with `qe_review_save`. Only a score of 100 counts as approved. Fix what the reviews flag, then ask *"Approve gate 3"*.
+The assistant submits each review on the `design-review` step (action `qe_review_save`). Only a score of 100 counts as approved. Fix what the reviews flag, then ask *"Approve gate 3"*.
 
 ![Test cases](docs/images/dashboard-cases.png)
 
@@ -529,7 +567,7 @@ It is the plugin's dashboard, served on `127.0.0.1` for one run (the newest, or 
 - **Overview**: release verdict, KPIs, the next action, coverage gaps, the six gates and the pipeline.
 - **Gates 0 to 5**: the saved gate report, a live gate report built from the current documents, and every document of the gate's phases.
 - **Requirements, test cases, traceability, results, defects, evidence** and **activity** (the ledger merged with the progress log).
-- **Edit and save** any run document from its card (Ctrl+S or Save). An edit to an approved gate's documents reopens it: approve it again with `qe_gate_approve`. Run state, the ledger, gate reports, coverage and reviews are read-only. The page cannot approve anything.
+- **Edit and save** any run document from its card (Ctrl+S or Save). An edit to an approved gate's documents reopens it: approve it again: its gate step is current again in `workflow_next`. Run state, the ledger, gate reports, coverage and reviews are read-only. The page cannot approve anything.
 - **Download ZIP** of the whole run, and a light, dark or automatic theme.
 
 | Editing a document | Requirements | Activity |
@@ -540,13 +578,15 @@ The link carries an access key, kept in an HttpOnly cookie. Saving also needs a 
 
 ## Skills and their scripts
 
-The server serves the plugin's 11 skills (`analyzing-repositories`, `designing-test-cases`, `executing-tests`, and the rest) through the MCP skills extension. Each skill's scripts ship next to its `SKILL.md` as one bundled `.mjs` file each. The scripts run with plain `node` on macOS, Windows and Linux, with no TypeScript and no install, for example:
+The server has the plugin's 26 skills: 15 command skills, one per lifecycle step (`qe-start` ... `qe-sign`, `qe-doctor`, `qe-panel`), and 11 capability skills (`analyzing-repositories`, `designing-test-cases`, `executing-tests`, and the rest). They are also served through the MCP skills extension. Each skill's scripts ship next to its `SKILL.md` as one bundled `.mjs` file. The server runs them, so the client needs no shell:
 
-```bash
-node assets/skills/designing-test-cases/scripts/check-confidence.mjs qe-output/shop/04-design/confidence.json --kind design --source .
+```text
+skill_run {skill: "designing-test-cases", script: "check-confidence", args: ["qe-output/shop/04-design/confidence.json", "--kind", "design", "--source", "."]}
 ```
 
-The plugin scripts that read the plugin's own run layout are not shipped. The server does that work itself: `check-gate` is the `qe_gate_check` tool, and the dashboard library is `qe_dashboard`. `npm run skills` copies the skills again from a plugin checkout (`PLUGIN_DIR`, default `..`).
+Scripts run with `node`, no shell, inside the repository, with a 120 s timeout. Scripts that may write files (`export-cases`, `check-confidence`, `collect-evidence`, `mcp-evidence`) ask the person first. They also run by hand with plain `node` on macOS, Windows and Linux.
+
+The plugin scripts that read the plugin's own run layout are not shipped. The server does that work itself: `check-gate` is the `qe_gate_check` action (the workflow's gate steps), and the dashboard library is `qe_dashboard`. `npm run skills` copies the skills again from a plugin checkout (`PLUGIN_DIR`, default `..`); it keeps each skill's `skill.json`.
 
 ## Troubleshooting
 
@@ -562,7 +602,7 @@ The plugin scripts that read the plugin's own run layout are not shipped. The se
 | A gate, consent or sign-off step never shows a form | The client does not support MCP elicitation forms, so the step waits for an answer that cannot come and nothing is approved. Use a client that shows them, such as Claude Code. |
 | The tools work on the wrong folder | Set `QE_ROOT` to the repository (Claude Desktop, Antigravity, Codex), or pass `root` to the tool. Claude Code uses the project you opened. |
 | The dashboard port is in use | It tries the next 10 ports. Pass `0` as the port, or set `AGENTIC_QE_MCP_DASHBOARD_PORT`. |
-| `the ledger is not trusted` | A file under `qe-output/<app>/` that the server owns was changed by hand. Gate approvals are ignored until it is restored, for example from Git. |
+| `the ledger is not trusted` | A file under `qe-output/<app>/` that the server owns was changed by hand. Gate states are not verified until it is restored, for example from Git; the `qe_status` action shows where it breaks. |
 
 Still stuck? Run `qe_doctor` from your client and open an [issue](https://github.com/sarveshtalele/agentic-qe-mcp/issues) with its output and your client, OS and Node version.
 
@@ -592,13 +632,17 @@ The server cannot prove that a review came from an independent reviewer. The plu
 ```text
 src/
   index.ts            stdio entry point; `dashboard` mode
-  server.ts           registers tools, prompts, resources and skills
+  server.ts           registers the 8 tools, prompts, resources and skills
   dashboard.ts        the live dashboard server (API, editing, ZIP, live updates)
-  tools/              the 19 tools: lifecycle, analysis, build (+ common guards and audit)
-  engine/             run state and ledger, gates, coverage checks, progress logs, workspace rules
+  tools/workflow.ts   skill_run, skill_list and the workflow_* tools
+  tools/              the 18 actions: lifecycle, analysis, build (+ common guards and audit)
+  engine/             actions registry, skill/hook/workflow loaders, script runner, run state and ledger, gates, coverage, progress logs
   vendor/             modules copied from the plugin (layout, confidence, JUnit, dashboard UI, trace model)
 build/                compiled server, committed so npx needs no build (CI checks it)
-assets/skills/        the 11 skills with bundled scripts (generated by npm run skills)
+skills/               26 skills: SKILL.md and bundled scripts from the plugin (npm run skills), skill.json by hand
+agents/               the 9 agents (become agent-<name> prompts)
+hooks/                hooks.json and hook modules (no-secrets, ledger)
+workflows/            qe-lifecycle.json
 scripts/              tools-doc, sync-skills, pack-mcpb, call (run one tool from the shell)
 test/                 node:test suites (stdio, progress, portability, package) and Playwright (dashboard)
 specs/                the specification and the plugin-to-server mapping
@@ -637,7 +681,7 @@ The code follows [specs/SPEC.md](specs/SPEC.md). Change the spec first, then the
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Context, components, lifecycle, gate approval sequence, data layout, dashboard, install scopes |
 | [docs/security.md](docs/security.md) | Rules and guardrails, run limits, audit, rules for the model |
-| [docs/tools.md](docs/tools.md) | Every tool, prompt and resource (generated) |
+| [docs/tools.md](docs/tools.md) | Every tool, action, skill, prompt and resource (generated) |
 | [specs/SPEC.md](specs/SPEC.md) | The specification, requirement by requirement |
 | [specs/mapping.md](specs/mapping.md) | How each plugin command, hook, agent and skill maps to the server |
 | [CHANGELOG.md](CHANGELOG.md) | Changes per version |

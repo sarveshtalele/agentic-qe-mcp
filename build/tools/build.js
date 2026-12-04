@@ -347,6 +347,7 @@ export function registerBuild(server) {
             add(t.path);
         for (const rp of summary.reports ?? [])
             add(rp);
+        add(`${appRel(app)}/ledger.jsonl`); // the ledger as it stands before the Gate 5 entry
         for (const d of readdirSync(join(root, appRel(app)), { recursive: true }))
             if (/gate-\d-report\.json$/.test(d) || /summary\.json$|matrix\.json$/.test(d))
                 add(`${appRel(app)}/${d}`);

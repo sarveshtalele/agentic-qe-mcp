@@ -25,9 +25,10 @@ flowchart LR
     forms[Elicitation forms]
   end
   subgraph server[agentic-qe-mcp, stdio]
-    tools[19 tools]
-    prompts[23 prompts]
-    skills[11 skills]
+    tools[8 tools: workflow_*, skill_*,<br/>qe_doctor, qe_dashboard]
+    engine[Engine: 18 actions, hooks,<br/>script runner, workflow state]
+    data[(skills/ agents/ hooks/ workflows/<br/>+ AGENTIC_QE_MCP_EXTRA_DIR)]
+    prompts[24 prompts]
     res[Resources qe://]
     dash[Dashboard 127.0.0.1]
   end
@@ -40,12 +41,15 @@ flowchart LR
   person -- approve / consent --> forms
   model -- tools/call, prompts/get --> server
   forms -- input responses --> server
-  tools -- read only --> repo
-  tools -- test files, after consent --> repo
-  tools --> out
-  tools --> logs
-  tools -- spawn, no shell --> runner
-  runner -- JUnit / TRX in results/ --> tools
+  data --> engine
+  tools --> engine
+  engine -- read only --> repo
+  engine -- test files, after consent --> repo
+  engine -- skill scripts: node, no shell --> repo
+  engine --> out
+  engine --> logs
+  engine -- spawn, no shell --> runner
+  runner -- JUnit / TRX in results/ --> engine
   dash -- reads --> out
   dash -- reads --> logs
   person -- browser --> dash
@@ -56,13 +60,18 @@ flowchart LR
 ```mermaid
 flowchart TB
   index[src/index.ts<br/>stdio entry, dashboard CLI] --> serverts[src/server.ts<br/>one McpServer per connection]
-  serverts --> lifecycle[tools/lifecycle.ts<br/>qe_start, qe_discover, qe_gate_check,<br/>qe_gate_approve, qe_status, qe_doctor]
-  serverts --> analysis[tools/analysis.ts<br/>stories, requirements, plan,<br/>design, data, review]
-  serverts --> build[tools/build.ts<br/>tests_save, tests_execute, heal,<br/>trace, sync, sign]
+  serverts --> wft[tools/workflow.ts<br/>skill_list, skill_run, workflow_list,<br/>workflow_status, workflow_next, workflow_submit]
+  wft --> acts[engine/actions.ts<br/>registry of the 18 actions]
+  wft --> skl[engine/skills.ts<br/>skill loader, script runner]
+  wft --> hk[engine/hooks.ts<br/>hooks.json, dispatch, fail closed]
+  wft --> wfl[engine/workflow.ts<br/>steps, done from disk, current step]
+  acts --> lifecycle[tools/lifecycle.ts<br/>qe_start, qe_discover, qe_gate_check,<br/>qe_gate_approve, qe_status, qe_doctor]
+  acts --> analysis[tools/analysis.ts<br/>stories, requirements, plan,<br/>design, data, review]
+  acts --> build[tools/build.ts<br/>tests_save, tests_execute, heal,<br/>trace, sync, sign]
   serverts --> dashts[dashboard.ts<br/>qe_dashboard, HTTP + SSE]
-  serverts --> promptsts[prompts.ts<br/>agent-* and qe-* from assets/]
+  serverts --> promptsts[prompts.ts<br/>qe-* from skills/, agent-* from agents/]
   serverts --> rests[resources.ts<br/>qe://app/...]
-  serverts --> sk[SDK skills extension<br/>assets/skills]
+  serverts --> sk[SDK skills extension<br/>skills/]
   lifecycle & analysis & build & dashts --> common[tools/common.ts<br/>output schema, guarded: limits + audit,<br/>ask: elicitation]
   common --> engine
   subgraph engine[engine/]
@@ -75,7 +84,41 @@ flowchart TB
   engine --> vendor[vendor/ from the plugin<br/>layout, confidence rubric, inventory,<br/>parse-junit, scan-repo]
 ```
 
-The `vendor/` files are copied from the plugin with only their imports changed. The rubric, the test inventory and the JUnit parser are therefore the same code the plugin runs.
+`engine/actions.ts` builds the action registry by handing `registerLifecycle`, `registerAnalysis` and `registerBuild` a recorder instead of the MCP server, so the 18 actions keep the code, schemas and checks they had as tools in 0.2. They are reached only through `skill_run` and workflow steps, which run the step hooks around them.
+
+### Workflow engine
+
+```mermaid
+sequenceDiagram
+  participant M as Model
+  participant W as workflow_next / submit
+  participant D as Disk (qe-output, ledger)
+  participant H as Hooks
+  participant A as Action
+  participant P as Person (form)
+  M->>W: workflow_next {app}
+  W->>D: which steps are done? (gates, docs, last result)
+  alt gate step
+    W->>A: qe_gate_approve (coverage check)
+    A->>P: approve or reject?
+  else action step the model writes
+    W-->>M: instructions, agents, input schema
+    M->>W: workflow_submit {app, step, input}
+    W->>W: refuse if step is not current
+    W->>H: step.before (may deny)
+    W->>A: run (checks, saves JSON + MD)
+    W->>H: step.after (ledger hook)
+    W-->>M: result + next step
+  else script step
+    W->>H: script.before (no-secrets)
+    W->>D: node script.mjs (no shell, in the repository)
+    W->>H: script.after
+  end
+```
+
+Nothing about workflow progress is stored. Each call reads it from what is on disk, so an edit that reopens a gate makes that gate's step current again, and a failed run makes the `heal` step apply.
+
+The `vendor/` files are copied from the plugin; their headers list what changed (imports, MCP wording, a dashboard fix). The rubric, the test inventory and the JUnit parser are therefore the same code the plugin runs.
 
 ## 3. Lifecycle and gates
 
@@ -188,5 +231,5 @@ Claude Code uses one definition of a server name, from the highest-precedence sc
 ## 8. Limits of the design
 
 - Reviewer independence cannot be proven over MCP. The plugin captured it from Claude Code's SubagentStop hook. The server records `_capture.via = "mcp"` and the reviewer the caller names. Run the reviewer prompts in a subagent with a fresh context.
-- Gate forms need a client that supports elicitation. Without it, the gate tools are refused and no gate can be approved.
+- Gate forms need a client that supports elicitation. Without it, gate and consent steps cannot be answered and no gate can be approved.
 - The ledger shows tampering but cannot stop someone with write access from rewriting the whole chain. Set `AGENTIC_QE_MCP_LEDGER_KEY` to add an HMAC that needs the key.

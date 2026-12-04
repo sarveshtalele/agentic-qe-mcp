@@ -26,7 +26,6 @@ import { APP_RE, checkApp, findSecret, localIso, OUT, resolveRoot } from "./engi
 import { done, guarded, rootArg, ToolOut, WRITE } from "./tools/common.ts";
 
 const MAX_READ = 5 * 1024 * 1024, MAX_WRITE = 2 * 1024 * 1024, MAX_ZIP_FILE = 50 * 1024 * 1024;
-/** One step per pipeline stage, in the order the UI's PHASE_OF expects: the MCP tool that produces it. */
 /** A phase's documents: the plugin's slots this server writes (missing ones shown as not produced yet), then every
  *  other file the server saved in the phase folder (the .md/.json twins, scope, strategy...). Gate reports have their own card. */
 const NOT_WRITTEN = new Set(["discovery.summary"]);
@@ -44,8 +43,9 @@ function phaseDocs(docsDir: string, app: string, p: (typeof PHASES)[number]) {
   return docs.concat(extra.map((f) => entry(`${p.id}.${f}`, f, join(docsDir, p.dir, f))));
 }
 
-const PIPELINE = ["qe_start", "qe_discover", "qe_stories_save", "qe_requirements_save", "qe_plan_save", "qe_design_save", "qe_tests_save", "qe_tests_execute", "qe_heal_save", "qe_trace", "qe_sign"];
-const GATE_TOOL = ["qe_start", "qe_requirements_save", "qe_plan_save", "qe_design_save", "qe_tests_save", "qe_sign"];
+/** One step per pipeline stage, in the order the UI's PHASE_OF expects: the skill that produces it (workflows/qe-lifecycle.json). */
+const PIPELINE = ["qe-start", "qe-discover", "qe-stories", "qe-requirements", "qe-plan", "qe-design", "qe-generate", "qe-execute", "qe-heal", "qe-trace", "qe-sign"];
+const GATE_TOOL = ["qe-start", "qe-requirements", "qe-plan", "qe-design", "qe-generate", "qe-sign"];
 const DOC_EXT = /\.(md|json|csv|txt|ya?ml)$/i, SRC_EXT = /\.(tsx?|jsx?|mjs|cjs|py|cs|java|kt|go|rb|php)$/i;
 /** Written by the server (run state, ledger, gate reports, coverage, reviews): shown, never edited from the page. */
 const SERVER_OWNED = /^(run\.json|ledger\.jsonl|coverage-map\.(json|md)|0[0-9]-[a-z-]+\/gate-[0-5]-report\.(md|json)|0[45]-(design|generation)\/(confidence|audit)\.(json|md))$/;
@@ -155,7 +155,7 @@ export function stateOf(root: string, app: string) {
     app, mode: t.mode, generatedAt: localIso(), verdict: overall(t), trust: t.trust,
     meta: { version: t.version, commit: t.commit, scope: t.scope, frameworks: t.frameworks, levels: t.levels },
     pipeline: PIPELINE, coverage,
-    gates: [0, 1, 2, 3, 4, 5].map((g) => ({ gate: g, name: GATE_NAMES[g], ...gates[g], cmd: GATE_TOOL[g], phrase: g === 0 ? `qe_start app ${app}` : `qe_gate_approve gate ${g}`, covers: (GATE_PHASES[g] ?? []).map((id) => PHASES.find((p) => p.id === id)?.title) })),
+    gates: [0, 1, 2, 3, 4, 5].map((g) => ({ gate: g, name: GATE_NAMES[g], ...gates[g], cmd: GATE_TOOL[g], phrase: g === 0 ? `workflow_next app ${app} (step start)` : g === 5 ? `workflow_next app ${app} (step sign)` : `workflow_next app ${app} (step gate-${g})`, covers: (GATE_PHASES[g] ?? []).map((id) => PHASES.find((p) => p.id === id)?.title) })),
     reports: [0, 1, 2, 3, 4, 5].map((g) => { const rel = gateReportRel(g); return { gate: g, rel, path: `${docsRel(app)}/${rel}`, exists: existsSync(join(docsDir, rel)), missing: [], broken: [] }; }),
     evidence: evidenceOf(root, app), confidence: t.confidenceSummary, lowPasses: lowConfidencePasses(t),
     phases, requirements, stories: t.stories, cases, executions: t.execRuns, defects, documents: t.documents,

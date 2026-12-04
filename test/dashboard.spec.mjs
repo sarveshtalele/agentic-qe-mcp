@@ -9,6 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { route } from "./route.mjs";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "build", "index.js");
 const APP = "shop";
@@ -16,7 +17,7 @@ let root, client, url, origin;
 const answers = [];
 
 const call = async (name, args = {}) => {
-  const r = await client.callTool({ name, arguments: { app: APP, ...args } });
+  const r = await client.callTool(route(name, { app: APP, ...args }));
   if (r.isError) throw new Error(r.content.map((c) => c.text).join("\n"));
   return r.structuredContent;
 };
@@ -64,7 +65,7 @@ test("overview shows the verdict, gates, coverage and next step; every view rend
   await expect(page.locator(".verdict .v")).toHaveText("INCONCLUSIVE");
   await expect(page.locator(".gate-card").first()).toContainText("APPROVED");
   await expect(page.locator(".gate-card").nth(1)).toContainText("PENDING");
-  await expect(page.getByText("qe_gate_approve gate 1").first()).toBeVisible();
+  await expect(page.getByText("workflow_next app shop (step gate-1)").first()).toBeVisible();
   for (const v of ["gate/0", "gate/1", "gate/2", "gate/3", "gate/4", "gate/5", "requirements", "cases", "trace", "results", "defects", "evidence", "activity"]) {
     await page.evaluate((h) => { location.hash = "#/" + h; }, v);
     await expect(page.locator("main h1")).toBeVisible();

@@ -31,7 +31,7 @@ npx playwright install chromium
    npm run test:e2e
    ```
 4. Commit `build/` together with the source change. `npx github:...` runs the committed build, and CI fails when it does not match (`npm run check:build`).
-5. If you changed a tool, run `npm run docs` to regenerate [docs/tools.md](docs/tools.md).
+5. If you changed a tool, an action or a skill, run `npm run docs` to regenerate [docs/tools.md](docs/tools.md).
 
 Skills come from the agentic-qe plugin. Change them there, then run `npm run skills` with `PLUGIN_DIR` pointing at a plugin checkout.
 

@@ -13,7 +13,7 @@ The server assumes the model may make mistakes or be steered by text it reads in
 | Rule | How it is enforced | Spec |
 |---|---|---|
 | Only a person approves a gate | Approval comes only from an elicitation form answer. No tool argument approves. | SPEC-022 |
-| Only a person consents to writing tests or running commands | `qe_tests_save` and `qe_tests_execute` show the exact files or the exact command, then wait for a yes. | SPEC-044, 045 |
+| Only a person consents to writing tests or running commands | `qe_tests_save` and `qe_tests_execute` show the exact files or the exact command, then wait for a yes. Skill scripts that may write ask the same way. | SPEC-042, 044, 071 |
 | A declined or cancelled form changes nothing | The tool returns a refusal. All checks before the form have no side effects, because the handler runs again on the retry. | SPEC-022 |
 | Forms never ask for secrets | Forms ask only for a decision, a name or a yes/no, as the MCP elicitation guidance requires. | SPEC-061 |
 | The signer is named by the person | `qe_sign` takes the signer's name from the form, not from the model. | SPEC-045 |
@@ -26,9 +26,10 @@ The server assumes the model may make mistakes or be steered by text it reads in
 | Declare tool behaviour | `readOnlyHint`, `destructiveHint`, `idempotentHint` on every tool. No tool is destructive. | SPEC-061 |
 | Keep stdout for the protocol | Logs go to stderr only. | SPEC-002 |
 | No token passthrough, least privilege | The server holds no credentials, calls no remote service and has no network listener except the dashboard on 127.0.0.1. | SPEC-061 |
-| Contain file access | Every path is resolved inside the root. `..`, absolute paths and symlinks anywhere on the way are refused. Test files cannot go under `docs/`, `qe-output/`, `node_modules/`, `.git/` or `.qe/`. | SPEC-011, 044 |
-| Do not execute arbitrary commands | Runners come from an allowlist. Each is spawned with an argument array, no shell, `CI=1`, and a timeout of at most 900 s. File names cannot start with `-`. | SPEC-045 |
-| Protect local HTTP from DNS rebinding and CSRF | The dashboard binds to 127.0.0.1, checks the `Host` header, needs a random key held in an HttpOnly SameSite=Strict cookie, allows GET only and sends a strict CSP. | SPEC-054 |
+| Contain file access | Every path is resolved inside the root. `..`, absolute paths and symlinks anywhere on the way are refused. Test files cannot go under `docs/`, `qe-output/`, `node_modules/`, `.git/` or `.qe/`. | SPEC-011, 042 |
+| Do not execute arbitrary commands | Runners come from an allowlist. Each is spawned with an argument array, no shell, `CI=1`, and a timeout of at most 900 s. File names cannot start with `-`. Skill scripts run with `node` only, no shell, a minimal environment (`PATH`, `SYSTEMROOT`, `QE_ROOT`), a 120 s timeout, 5 MB of output, and path arguments kept inside the repository. | SPEC-044, 071 |
+| Hooks fail closed | A `.before` hook that denies or throws stops the step or script. Hook modules must sit inside their `hooks/` folder. The shipped `no-secrets` hook refuses script arguments that carry a secret. | SPEC-072 |
+| Protect local HTTP from DNS rebinding and CSRF | The dashboard binds to 127.0.0.1, checks the `Host` header, needs a random key held in an HttpOnly SameSite=Strict cookie, allows GET plus a POST to save a document (page token, base SHA and secret check), and sends a strict CSP. | SPEC-054 |
 | Do not store secrets | Every document and test file is scanned for AWS keys, private key blocks, GitHub and Slack tokens, bearer tokens and hard-coded credentials, and refused if one is found. | SPEC-014 |
 
 ## 3. Quality rules (the plugin's guardrails)
@@ -47,9 +48,10 @@ The server assumes the model may make mistakes or be steered by text it reads in
 | Arguments of one call | 4 MB | SPEC-062 |
 | Calls per tool per minute (per server process) | 120 | SPEC-062 |
 | Test files per `qe_tests_save` | 50 | SPEC-062 |
-| Test command timeout | 10 to 900 s (default 900) | SPEC-045 |
+| Test command timeout | 10 to 900 s (default 900) | SPEC-044 |
 | Document read size | 5 MB | SPEC-062 |
-| Runner output kept | last 200 KB in memory, last 4 KB in the summary | SPEC-045 |
+| Runner output kept | last 200 KB in memory, last 4 KB in the summary | SPEC-044 |
+| Skill script | 120 s, 5 MB of output | SPEC-071 |
 
 ## 5. Audit
 

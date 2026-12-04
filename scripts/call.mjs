@@ -2,12 +2,14 @@
 // Calls one tool from a shell, for runs driven outside an MCP client. A form the server asks for is answered from
 // the answers file (key -> content, or {"action":"decline"}); with no answer the form is printed, cancelled (the tool
 // writes nothing) and the exit code is 3, so the person can answer and the call can be repeated.
-// Usage: node scripts/call.mjs <root> <tool> <args.json> [answers.json]
+// Usage: node scripts/call.mjs <root> <tool or action> <args.json> [answers.json]
+// An action name (qe_plan_save ...) is sent through skill_run with the skill that lists it (0.3.0).
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { route } from "../test/route.mjs";
 
 const [root, tool, argsFile, answersFile] = process.argv.slice(2);
 const args = JSON.parse(readFileSync(argsFile, "utf-8"));
@@ -21,7 +23,7 @@ client.setRequestHandler("elicitation/create", async (req) => {
   return { action: "cancel" };
 });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(dirname(fileURLToPath(import.meta.url)), "..", "build", "index.js")], env: { ...process.env, QE_ROOT: root }, stderr: "inherit" }));
-const r = await client.callTool({ name: tool, arguments: args }, undefined, { timeout: 960_000 });
+const r = await client.callTool(route(tool, args), undefined, { timeout: 960_000 });
 await client.close();
 if (unanswered) { console.log(`FORM NEEDS AN ANSWER:\n${unanswered}`); process.exit(3); }
 console.log(r.content.map((c) => c.text).join("\n"));

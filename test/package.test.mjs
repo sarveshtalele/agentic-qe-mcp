@@ -14,14 +14,14 @@ test("SPEC-066: the server version is the package version", () => {
 });
 
 test("SPEC-066: every script a skill names is shipped as a runnable .mjs, and no skill points at docs/qe or a .ts script", () => {
-  const skills = readdirSync(join(ROOT, "assets", "skills"));
-  assert.equal(skills.length, 11);
+  const skills = readdirSync(join(ROOT, "skills"));
+  assert.equal(skills.length, 26); // 11 capability skills + 15 command skills (qe-*)
   for (const s of skills) {
-    const md = readFileSync(join(ROOT, "assets", "skills", s, "SKILL.md"), "utf-8");
+    const md = readFileSync(join(ROOT, "skills", s, "SKILL.md"), "utf-8");
     assert.doesNotMatch(md, /scripts\/[\w-]+\.ts\b/, `${s}/SKILL.md names a .ts script`);
     assert.doesNotMatch(md, /docs\/qe\//, `${s}/SKILL.md points at the plugin's docs/qe/`);
-    for (const [, name] of md.matchAll(/scripts\/([\w-]+\.mjs)/g)) assert.ok(existsSync(join(ROOT, "assets", "skills", s, "scripts", name)), `${s}: scripts/${name} is missing`);
-    for (const [, rel] of md.matchAll(/\]\(((?:assets|references|scripts)\/[^)#\s]+)\)|`((?:assets|references)\/[\w./-]+)`/g).map((m) => [m[0], m[1] ?? m[2]])) assert.ok(existsSync(join(ROOT, "assets", "skills", s, rel)), `${s}: ${rel} is missing`);
+    for (const [, name] of md.matchAll(/scripts\/([\w-]+\.mjs)/g)) assert.ok(existsSync(join(ROOT, "skills", s, "scripts", name)), `${s}: scripts/${name} is missing`);
+    for (const [, rel] of md.matchAll(/\]\(((?:assets|references|scripts)\/[^)#\s]+)\)|`((?:assets|references)\/[\w./-]+)`/g).map((m) => [m[0], m[1] ?? m[2]])) assert.ok(existsSync(join(ROOT, "skills", s, rel)), `${s}: ${rel} is missing`);
   }
 });
 

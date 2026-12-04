@@ -1,5 +1,5 @@
 // Builds dist/agentic-qe.mcpb, the Claude Desktop extension: one bundled server file (no node_modules), the skills and
-// assets, and a manifest (MCPB 0.3) that lists every tool and prompt the built server offers, so Claude Desktop shows
+// skills, agents, hooks and workflows, and a manifest (MCPB 0.3) that lists every tool and prompt the built server offers, so Claude Desktop shows
 // each tool before install and lets the person allow or block it. The project folder is asked at install time.
 // Run: npm run pack:mcpb (after npm run build). Install: double-click the file, or Settings > Extensions > Install.
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -28,7 +28,7 @@ await build({
   entryPoints: [entry], outfile: join(OUT, "server", "index.js"), bundle: true, platform: "node", format: "esm", target: "node22", plugins: [onlyEntryIsMain],
   banner: { js: `import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);` }, logLevel: "warning"
 });
-cpSync(join(ROOT, "assets"), join(OUT, "assets"), { recursive: true }); // server/../assets, as in the npm layout
+for (const d of ["skills", "agents", "hooks", "workflows"]) cpSync(join(ROOT, d), join(OUT, d), { recursive: true }); // server/../<dir>, as in the npm layout
 writeFileSync(join(OUT, "package.json"), JSON.stringify({ type: "module" }));
 writeFileSync(join(OUT, "manifest.json"), JSON.stringify({
   manifest_version: "0.3", name: "agentic-qe", display_name: "agentic-qe", version: pkg.version,

@@ -46,14 +46,16 @@ Every requirement below has an id (`SPEC-NNN`). The tests in `test/` name the id
 - **SPEC-024** At approval the server stores a fingerprint (sha256 of every document in the gate's phase folders). Changing those documents afterwards reopens the gate, and status shows it as `CHANGED`.
 - **SPEC-025** Phase order is enforced, as in the plugin's phase window:
 
-  | Tool | Needs gate |
+  | Action | Needs gate |
   |---|---|
   | requirements and stories | 0 |
   | plan | 1 |
-  | design and data | 2 |
-  | tests_save | 3 |
-  | execute, heal and sync | 4 |
+  | design, data and design reviews | 2 |
+  | tests_save (generate), code reviews and sync | 3 |
+  | tests_save (heal), execute, heal and trace | 4 |
   | sign | 4, with check 5 passing |
+
+  The workflow (SPEC-073) adds a second, stricter order on top: only its current step can be submitted.
 
 - **SPEC-026** Every tool call on an existing run is appended to that run's own progress log, one JSON line per call: time, sequence, run id, tool, outcome (`ok`, `not-ok`, `refused`, `waiting-for-person`), duration, the sha256 of the arguments, files written, and the first lines of the message. The file is `<app>-<runId>.progress.jsonl`. Its folder follows the install scope, passed as `AGENTIC_QE_MCP_SCOPE`:
   - `user`: `~/.agentic-qe-mcp/runs/<repo>-<hash>/`
@@ -87,25 +89,25 @@ Every requirement below has an id (`SPEC-NNN`). The tests in `test/` name the id
 
 ### Phase rules
 - **SPEC-040** Requirements: each has an `id`, a `priority` P0 to P3, and evidence. Brownfield evidence is `file:line` plus a quote. The file must exist, the line must be in range, and the quote must appear within 3 lines. Greenfield evidence is a story id that exists.
-- **SPEC-041** Stories: each story has acceptance criteria in Given/When/Then form and a priority P1 to P3. Each story has at least 1 Positive, 2 Negative and 1 Exception case. The tool writes `user_stories.json/.md`, `test_cases.csv` and a Jira import CSV.
+- **SPEC-041** Stories: each story has acceptance criteria in Given/When/Then form and a priority P0 to P3. Each story has at least 1 Positive, 2 Negative and 1 Exception case. The tool writes `user_stories.json/.md`, `test_cases.csv` and a Jira import CSV.
 - **SPEC-042** Generated test files:
-  - They live in test folders (`tests/`, `test/`, `e2e/`, `__tests__/`, `spec/`), or their names match the plugin's `TEST_FILE` pattern.
-  - They are never under `docs/` or `qe-output/`.
-  - The first line carries `CASE_ID:` with designed case ids only.
-  - They have no `TODO`, `pass`-only bodies or `assert True`.
+  - Their names match the plugin's `TEST_FILE` pattern (`*.test.ts`, `*.spec.js`, `test_*.py`, `*Tests.cs` ...).
+  - They are never under `docs/`, `qe-output/`, `node_modules/`, `.git/` or `.qe/`.
+  - A `CASE_ID:` comment in the first 15 lines names exactly the file's `caseIds`, and only designed cases.
+  - They have no `TODO`, `FIXME` or always-true assertion (`assert True`, `expect(true).toBe(true)`, `assert.ok(true)`).
   - Before writing, the server elicits consent listing every new or changed path, the same as the plugin's "list every path and wait for yes".
 - **SPEC-043** A healing write may not lower a test file's assertion count. An application-defect diagnosis may not change test code.
 - **SPEC-044** Execution:
-  - The command is one of the detected runners (vitest, jest, node:test, playwright, pytest, mvn, gradle, dotnet), or the project's `npm test`.
+  - The command is one of the allowed runners: node:test, vitest, jest, playwright, pytest, maven, gradle, dotnet. Nothing else runs.
   - It runs with `spawn` (no shell), the root as working directory, a timeout (default 15 minutes) and capped output.
   - It runs only after an elicited yes that shows the exact command.
   - Results are read from JUnit XML under `results/` with the plugin's parser.
 - **SPEC-045** Sign-off:
   - Every P0/P1 requirement is traced to an executed test.
-  - Every result passes, or failures are diagnosed as application defects in the healing log.
+  - No test failed in the last run (heal, or fix the application, and run again).
   - Check 5 passes.
   - An elicited approval is given.
-  - The output carries a sha256 integrity block over test files, results, gate reports and the ledger.
+  - The output carries a sha256 integrity block over test files, results, gate reports and the ledger as it stood before the Gate 5 entry.
 
 ### Prompts, skills, resources
 - **SPEC-050** Each of the 9 plugin agents is a prompt (`agent-<name>`). Its body is the agent's instructions, with an `app` argument.
@@ -131,6 +133,13 @@ Every requirement below has an id (`SPEC-NNN`). The tests in `test/` name the id
 - **SPEC-064** The server runs the same on macOS, Windows and Linux with Node.js 22 or later. JavaScript runners are started as `node <package bin>` from the repository's own `node_modules` (no npx, no .cmd shims). `python` replaces `python3` on Windows. Windows `.cmd`/`.bat` runners (Maven, Gradle) go through cmd.exe only when every argument is a plain word. Saved paths use forward slashes. npm scripts use no shell-specific commands. CI runs the tests on all three systems.
 - **SPEC-060** `build/index.js` (with a shebang) is committed, and `bin.agentic-qe-mcp` points at it, so `npx -y github:sarveshtalele/agentic-qe-mcp` installs only the runtime dependencies and runs. CI fails when `build/` does not match the sources. The README documents install and per-tool approve or block in Claude Code (local, project, user scope), Claude Desktop, Codex, Antigravity and VS Code.
 - **SPEC-066** What ships is consistent: the server reports the package version; each skill's scripts ship as bundled `.mjs` files run with plain `node`, and every script, asset and reference a SKILL.md names exists; `npm run pack:mcpb` builds a Claude Desktop extension listing every tool, and a `v*` tag publishes it as a release.
+
+### Skills, hooks and workflows as data (0.3.0)
+- **SPEC-070** Skills are folders the server loads at start: `skills/<name>/SKILL.md`, optional `scripts/*.mjs`, `references/`, and `skill.json` (`actions` it may run, `readOnlyScripts`). A skill with actions is a command skill; one without is a capability skill. Unknown action names, broken JSON and broken workflow or hook files stop the server at start, not mid-run. `AGENTIC_QE_MCP_EXTRA_DIR=<folder>` adds that folder's `skills/`, `agents/`, `hooks/` and `workflows/`; a skill there with a package skill's name replaces it.
+- **SPEC-071** The server runs skill scripts itself (`skill_run` with `script`, or a workflow script step): `node <script>.mjs` with no shell, the repository as working directory, an environment of `PATH`, `SYSTEMROOT` and `QE_ROOT` only, a 120 s timeout and 5 MB of output. Arguments that look like paths must stay inside the repository. A script not listed in `readOnlyScripts` runs only after the person consents through a form that shows the command.
+- **SPEC-072** Hooks are data: `hooks/hooks.json` maps the events `step.before`, `step.after`, `script.before` and `script.after` to ES modules inside the same `hooks/` folder. A module's default export gets the event and may return `{deny}`. A `.before` hook that denies or throws stops the call (fail closed); `.after` hook errors are logged only. Hooks get `findSecret` and `ledger(detail)`, which appends a hash-chained `hook` entry when the run exists. Shipped hooks: `no-secrets` (script arguments) and `ledger` (every step and script).
+- **SPEC-073** Workflows are data: `workflows/<name>.json` lists ordered steps: action steps (a skill's action; the model writes the input, or `auto` runs it with none), gate steps (the coverage check, then the person's form) and script steps. A step's `done` is read from disk (gate approved, documents present, last execution passed) and `when` skips it (greenfield only, after a failed run), so an edit that reopens a gate makes that step current again. `workflow_next` runs or describes the current step; `workflow_submit` refuses any step but the current one. `qe-lifecycle` is the plugin's lifecycle as 17 steps.
+- **SPEC-074** The tools are generic: `skill_list`, `skill_run`, `workflow_list`, `workflow_status`, `workflow_next`, `workflow_submit`, plus `qe_doctor` and `qe_dashboard`. The 18 lifecycle actions keep their names, schemas and rules and run only through `skill_run` and workflow steps. Adding a skill, hook or workflow needs no code change.
 
 ## 3. Out of scope for v1
 - HTTP transport, OAuth and per-user tool access. These are covered by the design pages in `agentic-qe/docs/mcp-server/`.

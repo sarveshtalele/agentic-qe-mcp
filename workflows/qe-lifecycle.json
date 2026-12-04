@@ -1,0 +1,23 @@
+{
+  "name": "qe-lifecycle",
+  "description": "The agentic-qe lifecycle: intake (Gate 0), discovery, requirements (Gate 1), plan (Gate 2), design and reviews (Gate 3), test code and code reviews (Gate 4), execution, healing when tests fail, traceability, sign-off (Gate 5).",
+  "steps": [
+    { "id": "start", "title": "Start the run (Gate 0)", "skill": "qe-start", "action": "qe_start", "done": { "gate": 0 } },
+    { "id": "discover", "title": "Discover the repository", "skill": "qe-discover", "action": "qe_discover", "agents": ["repo-intelligence-analyst"], "done": { "doc": "discovery.architecture" } },
+    { "id": "stories", "title": "User stories (greenfield)", "skill": "qe-stories", "action": "qe_stories_save", "when": { "mode": "greenfield" }, "done": { "doc": "requirements.user_stories" } },
+    { "id": "requirements", "title": "Requirements", "skill": "qe-requirements", "action": "qe_requirements_save", "agents": ["requirements-analyst"], "done": { "doc": "requirements.requirements" } },
+    { "id": "gate-1", "title": "Gate 1: requirements", "gate": 1 },
+    { "id": "plan", "title": "Test plan", "skill": "qe-plan", "action": "qe_plan_save", "agents": ["principal-test-architect"], "done": { "doc": "plan.plan" } },
+    { "id": "gate-2", "title": "Gate 2: plan", "gate": 2 },
+    { "id": "design", "title": "Test case design", "skill": "qe-design", "action": "qe_design_save", "agents": ["test-design-architect"], "done": { "doc": "design.test_cases" } },
+    { "id": "design-review", "title": "Design reviews", "skill": "qe-design", "action": "qe_review_save", "args": { "kind": "design" }, "agents": ["confidence-reviewer", "coverage-auditor"], "done": { "docs": ["design.confidence", "design.audit"] } },
+    { "id": "gate-3", "title": "Gate 3: design", "gate": 3 },
+    { "id": "generate", "title": "Test code", "skill": "qe-generate", "action": "qe_tests_save", "args": { "mode": "generate" }, "agents": ["test-automation-engineer"], "done": { "doc": "generation.manifest" } },
+    { "id": "code-review", "title": "Code reviews", "skill": "qe-generate", "action": "qe_review_save", "args": { "kind": "code" }, "agents": ["confidence-reviewer", "coverage-auditor"], "done": { "docs": ["generation.confidence", "generation.audit"] } },
+    { "id": "gate-4", "title": "Gate 4: test code", "gate": 4 },
+    { "id": "execute", "title": "Run the tests", "skill": "qe-execute", "action": "qe_tests_execute", "agents": ["qa-execution-engineer"], "done": { "doc": "execution.summary" } },
+    { "id": "heal", "title": "Heal failing tests", "skill": "qe-heal", "actions": ["qe_heal_save", "qe_tests_save", "qe_tests_execute"], "agents": ["defect-diagnostician"], "when": { "executionFailed": true }, "done": { "executionPassed": true } },
+    { "id": "trace", "title": "Traceability", "skill": "qe-trace", "action": "qe_trace", "auto": true, "done": { "doc": "traceability.matrix" } },
+    { "id": "sign", "title": "Sign-off (Gate 5)", "skill": "qe-sign", "action": "qe_sign", "done": { "gate": 5 } }
+  ]
+}

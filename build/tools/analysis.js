@@ -145,9 +145,13 @@ export function registerAnalysis(server) {
                 errs.push(`${q.id}: evidence file ${e.file} is not a readable file in the repository`);
                 continue;
             }
-            if (e.line && e.line > lines.length)
+            if (!e.line || !e.quote) {
+                errs.push(`${q.id}: brownfield evidence needs file, line and quote (the plugin's file:line plus quote rule)`);
+                continue;
+            }
+            if (e.line > lines.length)
                 errs.push(`${q.id}: ${e.file} has ${lines.length} lines, not ${e.line}`);
-            if (e.quote) {
+            {
                 const from = e.line ? Math.max(0, e.line - 4) : 0, to = e.line ? e.line + 3 : lines.length;
                 const norm = (s) => s.replace(/\s+/g, " ").trim();
                 if (!norm(lines.slice(from, to).join("\n")).includes(norm(e.quote)))

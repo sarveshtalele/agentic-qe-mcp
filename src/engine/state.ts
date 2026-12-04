@@ -4,8 +4,9 @@
 // memory-logger.ts, on-decision.ts and fingerprint.ts, kept inside qe-output/<app>/ instead of a home-folder anchor.
 import { createHash, createHmac } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { GATE_PHASES, PHASES } from "../vendor/layout.ts";
+import { isInside } from "../vendor/util.ts";
 import { appRel, fail, localIso, phaseRel, writeFile, type Ctx } from "./workspace.ts";
 
 export const GATE_NAMES = ["Intake", "Requirements", "Plan", "Design", "Generate", "Release sign-off"];
@@ -61,7 +62,8 @@ export function verifyLedger(root: string, app: string): { ok: boolean; entries:
   return { ok: true, entries: lines.length };
 }
 
-/** SPEC-024: sha256 over every document (path and bytes) in the gate's phase folders, gate reports excluded. */
+/** SPEC-024: sha256 over every document (path and bytes) in the gate's phase folders, gate reports excluded. Gate 4
+ *  also covers the test files its manifest lists, so editing a generated test after approval reopens Gate 4. */
 export function fingerprint(root: string, app: string, gate: number): string {
   const h = createHash("sha256");
   for (const id of GATE_PHASES[gate] ?? []) {
@@ -70,6 +72,14 @@ export function fingerprint(root: string, app: string, gate: number): string {
     for (const f of readdirSync(dir).filter((n) => !/^gate-\d-report\./.test(n)).sort()) {
       const p = join(dir, f);
       if (statSync(p).isFile()) h.update(`${id}/${f}\0`).update(readFileSync(p)).update("\0");
+    }
+  }
+  if (gate === 4) {
+    let files: { path?: unknown }[] = [];
+    try { files = JSON.parse(readFileSync(join(root, phaseRel(app, "generation"), "manifest.json"), "utf-8")).files ?? []; } catch { /* no manifest yet */ }
+    for (const f of files) {
+      const abs = resolve(root, String(f.path));
+      if (isInside(root, abs) && existsSync(abs) && statSync(abs).isFile()) h.update(`test/${f.path}\0`).update(readFileSync(abs)).update("\0");
     }
   }
   return h.digest("hex");

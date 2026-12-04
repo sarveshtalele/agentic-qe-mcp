@@ -1,6 +1,6 @@
 {
   "name": "agentic-qe-mcp",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "MCP server for the agentic-qe gated QE lifecycle: requirements, plan, design, generated tests, execution, traceability and release sign-off, every output as JSON and Markdown",
@@ -14,7 +14,10 @@
   },
   "files": [
     "build",
-    "assets"
+    "skills",
+    "agents",
+    "hooks",
+    "workflows"
   ],
   "engines": {
     "node": ">=22"

@@ -10,6 +10,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { route } from "./route.mjs";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "build", "index.js");
 const root = mkdtempSync(join(tmpdir(), "aqe-mcp-"));
@@ -45,7 +46,7 @@ before(async () => {
 after(async () => { await client?.close(); rmSync(root, { recursive: true, force: true }); });
 
 const call = async (name, args) => {
-  const r = await client.callTool({ name, arguments: { app: APP, ...args } });
+  const r = await client.callTool(route(name, { app: APP, ...args }));
   const text = r.content?.map((c) => c.text).join("\n") ?? "";
   return { ...r, text, out: r.structuredContent ?? { ok: false, message: text } };
 };
@@ -54,10 +55,9 @@ const out = (rel) => join(root, "qe-output", APP, rel);
 
 test("SPEC-001/050/053: tools, prompts and resource templates are listed", async () => {
   const tools = (await client.listTools()).tools.map((t) => t.name);
-  for (const t of ["qe_start", "qe_discover", "qe_requirements_save", "qe_plan_save", "qe_design_save", "qe_review_save", "qe_tests_save", "qe_tests_execute", "qe_trace", "qe_sign", "qe_status", "qe_gate_approve"]) assert.ok(tools.includes(t), t);
-  assert.equal(tools.length, 19);
+  assert.deepEqual(tools.sort(), ["qe_dashboard", "qe_doctor", "skill_list", "skill_run", "workflow_list", "workflow_next", "workflow_status", "workflow_submit"]);
   const prompts = (await client.listPrompts()).prompts.map((p) => p.name);
-  assert.equal(prompts.length, 23);
+  assert.equal(prompts.length, 24);
   assert.ok(prompts.includes("qe-plan") && prompts.includes("agent-confidence-reviewer"));
   const p = await client.getPrompt({ name: "qe-plan", arguments: { app: APP } });
   assert.match(p.messages[0].content.text, /qe_plan_save/);
@@ -105,6 +105,9 @@ test("SPEC-040: requirement evidence is checked against the repository", async (
   const bad = await call("qe_requirements_save", { requirements: [{ ...reqs[0], evidence: { file: "src/calc.js", line: 2, quote: "return a * b" } }] });
   assert.equal(bad.isError, true);
   assert.match(bad.text, /quote is not in src\/calc.js/);
+  const fileOnly = await call("qe_requirements_save", { requirements: [{ ...reqs[0], evidence: { file: "src/calc.js" } }] });
+  assert.equal(fileOnly.isError, true);
+  assert.match(fileOnly.text, /needs file, line and quote/);
   const r = await call("qe_requirements_save", { requirements: reqs });
   assert.equal(r.out.ok, true, r.text);
 });
@@ -114,8 +117,10 @@ test("SPEC-022/023: Gate 1 is approved by the person's form and chained in the l
   const r = await call("qe_gate_approve", { gate: 1 });
   assert.equal(r.out.ok, true, r.text);
   const ledger = readFileSync(out("ledger.jsonl"), "utf-8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.equal(ledger.at(-1).gate, 1);
-  assert.equal(ledger.at(-1).prev_hash, ledger.at(-2).hash);
+  const i = ledger.findLastIndex((e) => e.gate === 1);
+  assert.ok(i > 0, "a Gate 1 entry");
+  assert.equal(ledger[i].prev_hash, ledger[i - 1].hash);
+  assert.ok(ledger.slice(i + 1).every((e) => e.event === "hook"), "only hook entries (hooks/ledger.mjs) follow it");
 });
 
 test("SPEC-024: editing approved documents reopens the gate", async () => {
@@ -173,7 +178,7 @@ const testFile = {
   ].join("\n")
 };
 
-test("SPEC-044: tests are checked, written only with consent, and never overwrite foreign tests", async () => {
+test("SPEC-042: tests are checked, written only with consent, and never overwrite foreign tests", async () => {
   const bad = await call("qe_tests_save", { files: [{ ...testFile, content: testFile.content.replace("// CASE_ID: TC-CALC-001, TC-CALC-002\n", "") }] });
   assert.equal(bad.isError, true);
   assert.match(bad.text, /CASE_ID/);
@@ -191,7 +196,7 @@ test("SPEC-044: tests are checked, written only with consent, and never overwrit
   assert.equal(g4.out.ok, true, g4.text);
 });
 
-test("SPEC-045/034: execution runs with consent and maps results to cases", async () => {
+test("SPEC-044/034: execution runs with consent and maps results to cases", async () => {
   answers.push({ consent: true });
   const r = await call("qe_tests_execute", { runner: "node-test" });
   assert.match(asked.at(-1), /--test-reporter=junit/);
@@ -207,11 +212,17 @@ test("traceability and the release sign-off (Gate 5) with an integrity block", a
   assert.equal(r.out.ok, true, r.text);
   const so = JSON.parse(readFileSync(out("09-release/signoff.json"), "utf-8"));
   assert.ok(so.integrity.some((i) => i.path === testFile.path));
+  assert.ok(so.integrity.some((i) => i.path === `qe-output/${APP}/ledger.jsonl`), "the ledger is in the integrity block");
   const st = await call("qe_status", {});
   assert.match(st.text, /G5 APPROVED/);
   assert.match(st.text, /ledger intact/);
   const res = await client.readResource({ uri: `qe://${APP}/coverage-map` });
   assert.equal(JSON.parse(res.contents[0].text).checks[4].ok, true);
+});
+
+test("SPEC-024: editing a generated test after Gate 4 reopens Gate 4", async () => {
+  appendFileSync(join(root, testFile.path), "\n// edited after approval\n");
+  assert.match((await call("qe_status", {})).text, /G4 CHANGED/);
 });
 
 test("SPEC-026/063: every call on the run is in its progress log, in the project-scope folder", async () => {

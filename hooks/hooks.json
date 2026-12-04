@@ -1,0 +1,8 @@
+{
+  "description": "Built-in hooks of the agentic-qe MCP server. Add a hook: put a .mjs module in this folder and list it under its event.",
+  "hooks": {
+    "script.before": [{ "module": "./no-secrets.mjs" }],
+    "step.after": [{ "module": "./ledger.mjs" }],
+    "script.after": [{ "module": "./ledger.mjs" }]
+  }
+}

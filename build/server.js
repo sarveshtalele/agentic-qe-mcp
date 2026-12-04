@@ -1,32 +1,39 @@
-// Created 2026-12-03 22:10 IST by agentic-qe-mcp 0.1.0.
-// One McpServer per connection (serveStdio calls the factory for each era it negotiates): 19 tools (one is the dashboard), 23 prompts,
-// 3 resource templates and the plugin's 11 skills through the skills extension (SEP-2640).
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+// Created 2026-12-03 22:10 IST by agentic-qe-mcp 0.1.0. Skills, hooks and workflows: 0.3.0.
+// One McpServer per connection (serveStdio calls the factory for each era it negotiates). The server is an engine:
+// skills (skills/), agents (agents/), hooks (hooks/) and workflows (workflows/) are data it loads; the tools run them.
+// Tools: skill_list, skill_run, workflow_list, workflow_status, workflow_next, workflow_submit, qe_doctor, qe_dashboard.
+// Also: a qe-<phase> prompt per command skill, an agent-<name> prompt per agent, the coverage-map resources, and every
+// skill folder through the MCP skills extension (SEP-2640).
+import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
-import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
+import { loadSkills as serveSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { VERSION } from "./engine/workspace.js";
-import { registerLifecycle } from "./tools/lifecycle.js";
-import { registerAnalysis } from "./tools/analysis.js";
-import { registerBuild } from "./tools/build.js";
+import { actions } from "./engine/actions.js";
+import { PACKAGE_DIR } from "./engine/skills.js";
+import { loadWorkflows } from "./engine/workflow.js";
+import { loadHooks } from "./engine/hooks.js";
+import { registerWorkflowTools } from "./tools/workflow.js";
 import { registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { registerDashboard } from "./dashboard.js";
-export const ASSETS = join(dirname(fileURLToPath(import.meta.url)), "..", "assets");
-const INSTRUCTIONS = `agentic-qe: a gated QE lifecycle for one repository (the root: QE_ROOT, CLAUDE_PROJECT_DIR or the working directory).
-Order: qe_start (Gate 0) -> qe_discover -> [qe_stories_save] -> qe_requirements_save -> Gate 1 -> qe_plan_save -> Gate 2 -> qe_design_save, qe_data_save, qe_review_save (design) -> Gate 3 -> qe_tests_save, qe_review_save (code) -> Gate 4 -> qe_tests_execute, qe_heal_save -> qe_trace -> qe_sign (Gate 5).
-You write the content (use the qe-<phase> and agent-<name> prompts); the tools check it by code and save JSON plus Markdown under qe-output/<app>/.
-Gates and consent are answered by the person through forms; never answer them yourself. qe_status shows where a run stands and the next step.`;
-let skills;
+import { ToolOut } from "./tools/common.js";
+const INSTRUCTIONS = `agentic-qe: a gated QE lifecycle for one repository (the root: QE_ROOT, CLAUDE_PROJECT_DIR or the working directory), run as a workflow of skills.
+Workflow: call workflow_next {app}. The server picks the step: gates and auto steps run at once; for a step you must write, it returns the instructions and input schema, and you send the result with workflow_submit {app, step, input}. Repeat until the workflow is complete. workflow_status shows every step.
+Single skills: skill_list, then skill_run {skill} for its instructions, {skill, app, input} to run its action, or {skill, script, args} to have the server run one of its scripts.
+You write the content; the server checks it by code and saves JSON plus Markdown under qe-output/<app>/. Gates and consent are answered by the person through forms; never answer them yourself.`;
+let served;
 export async function createServer() {
+    // fail at start-up, not mid-run, when a skill, workflow or hook file is broken
+    loadWorkflows();
+    await loadHooks();
     const server = new McpServer({ name: "agentic-qe-mcp", version: VERSION }, { instructions: INSTRUCTIONS });
-    registerLifecycle(server);
-    registerAnalysis(server);
-    registerBuild(server);
-    registerPrompts(server, ASSETS);
+    registerWorkflowTools(server);
+    const doctor = actions.get("qe_doctor");
+    server.registerTool("qe_doctor", { title: doctor.title, description: doctor.description, inputSchema: doctor.input, outputSchema: ToolOut, annotations: doctor.annotations }, doctor.run);
+    registerPrompts(server);
     registerResources(server);
     registerDashboard(server);
-    skills ??= await loadSkills(join(ASSETS, "skills"));
-    skills.attach(server);
+    served ??= await serveSkills(join(PACKAGE_DIR, "skills"));
+    served.attach(server);
     return server;
 }
