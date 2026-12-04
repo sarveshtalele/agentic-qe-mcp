@@ -28,9 +28,9 @@ Activate this skill at the beginning of any test engineering engagement, or when
 - **Greenfield:** no source code yet. Skip scanning. Record the intended stack from the user's stated stack, or ask. Next step is `the qe-stories skill (skill_run, or workflow_next in the qe-lifecycle workflow)`.
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/scan-repo.mjs" <repo-dir>`. Prints JSON to stdout (languages, frameworks, test runners, manifests, source/test file counts, detected `mode`); writes nothing.
+Run `skill_run` with script `scan-repo` and args `<repo-dir>`. Prints JSON to stdout (languages, frameworks, test runners, manifests, source/test file counts, detected `mode`); writes nothing.
 
 ## Edge Cases
 - **Monorepos:** Detect workspace roots (`pnpm-workspace.yaml`, lerna, cargo workspaces) and shard analysis per package.
 - **Minified Files:** Flag minified bundles and request unminified source code.
-In Codex, paths are relative to this skill's folder.
+The server runs these scripts (skill_run with skill, script and args); paths in args are relative to the repository. By hand: node <skill folder>/scripts/<name>.mjs.

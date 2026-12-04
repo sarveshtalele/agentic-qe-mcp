@@ -8,7 +8,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { checkDoc, RUBRIC } from "../vendor/confidence.ts";
 import { isInside } from "../vendor/util.ts";
-import { CASE_ID, LEVELS, REQ_ID, SCENARIO_ID } from "../engine/coverage.ts";
+import { CASE_ID, LEVELS, REQ_ID, SCENARIO_ID, subjectSha } from "../engine/coverage.ts";
 import { table } from "../engine/markdown.ts";
 import { ctxOf, gateStatus, requireGate, requireRun } from "../engine/state.ts";
 import { checkApp, fail, phaseRel, readDoc, resolveRoot, writeDoc, writeFile } from "../engine/workspace.ts";
@@ -78,7 +78,7 @@ const ReviewItem = z.object({
 export function registerAnalysis(server: McpServer) {
   server.registerTool("qe_stories_save", {
     title: "Save user stories and their test cases",
-    description: "Greenfield (optional in brownfield): saves BA-style stories (As a / I want / so that, Given/When/Then) and the case table. Every story needs at least 1 Positive, 2 Negative and 1 Exception case. Writes user_stories.json/.md, test_cases.csv and jira_import.csv. Same as /qe-stories and export-cases.ts.",
+    description: "Greenfield (optional in brownfield): saves BA-style stories (As a / I want / so that, Given/When/Then) and the case table. Every story needs at least 1 Positive, 2 Negative and 1 Exception case. Writes user_stories.json/.md, test_cases.csv and jira_import.csv.ts.",
     inputSchema: z.object({ app: appArg, root: rootArg, stories: z.array(Story).min(1) }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_stories_save", async ({ app, root: r, stories }) => {
@@ -106,7 +106,7 @@ export function registerAnalysis(server: McpServer) {
 
   server.registerTool("qe_requirements_save", {
     title: "Save requirements with evidence",
-    description: "Saves requirements. Brownfield: each needs evidence {file, line, quote} the server checks against the repository (file exists, line in range, quote within 3 lines). Greenfield: evidence.storyId must name a saved story. Writes requirements.json/.md. Then ask the person to approve Gate 1 with qe_gate_approve. Same as /qe-requirements.",
+    description: "Saves requirements. Brownfield: each needs evidence {file, line, quote} the server checks against the repository (file exists, line in range, quote within 3 lines). Greenfield: evidence.storyId must name a saved story. Writes requirements.json/.md. Then ask the person to approve Gate 1 with qe_gate_approve.",
     inputSchema: z.object({ app: appArg, root: rootArg, requirements: z.array(Requirement).min(1), personas: z.array(z.string()).optional(), apiContracts: z.array(z.object({ method: z.string(), path: z.string(), evidence: z.string() })).optional() }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_requirements_save", async ({ app, root: r, requirements, personas, apiContracts }) => {
@@ -139,7 +139,7 @@ export function registerAnalysis(server: McpServer) {
 
   server.registerTool("qe_plan_save", {
     title: "Save the test strategy and plan",
-    description: "Needs Gate 1. Saves the risk-ranked plan: scenarios SC-<AREA>-NNN with level (Unit, Integration, E2E), priority and the requirements each covers; a written reason for any level left out. The server counts the scenarios itself. Writes plan.json/.md and strategy.json/.md. Same as /qe-plan.",
+    description: "Needs Gate 1. Saves the risk-ranked plan: scenarios SC-<AREA>-NNN with level (Unit, Integration, E2E), priority and the requirements each covers; a written reason for any level left out. The server counts the scenarios itself. Writes plan.json/.md and strategy.json/.md.",
     inputSchema: z.object({
       app: appArg, root: rootArg,
       strategy: z.object({ objectives: z.array(z.string()).min(1), risks: z.array(z.object({ area: z.string(), risk: z.string(), level: z.enum(["high", "medium", "low"]) })).default([]), outOfScope: z.array(z.string()).default([]), entryCriteria: z.array(z.string()).default([]), exitCriteria: z.array(z.string()).default([]) }),
@@ -169,7 +169,7 @@ export function registerAnalysis(server: McpServer) {
 
   server.registerTool("qe_design_save", {
     title: "Save designed test cases",
-    description: "Needs Gate 2. Saves cases TC-<APP>-NNN, each linked to plan scenarios, with the component under test (file must exist), steps, expected result and oracle. mode merge (default) adds or replaces by id; replace writes only these. Writes test_cases.json/.md. Then the reviews (qe_review_save) and Gate 3. Same as /qe-design.",
+    description: "Needs Gate 2. Saves cases TC-<APP>-NNN, each linked to plan scenarios, with the component under test (file must exist), steps, expected result and oracle. mode merge (default) adds or replaces by id; replace writes only these. Writes test_cases.json/.md. Then the reviews (qe_review_save) and Gate 3.",
     inputSchema: z.object({ app: appArg, root: rootArg, cases: z.array(DesignCase).min(1), mode: z.enum(["merge", "replace"]).default("merge") }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_design_save", async ({ app, root: r, cases, mode }) => {
@@ -195,7 +195,7 @@ export function registerAnalysis(server: McpServer) {
 
   server.registerTool("qe_data_save", {
     title: "Save test data and fixtures",
-    description: "Needs Gate 2. Saves synthetic fixtures (no real personal data; secrets are refused) keyed by id, for the cases' dataRefs. Writes fixtures.json/.md in 04-design. Same as /qe-data.",
+    description: "Needs Gate 2. Saves synthetic fixtures (no real personal data; secrets are refused) keyed by id, for the cases' dataRefs. Writes fixtures.json/.md in 04-design.",
     inputSchema: z.object({ app: appArg, root: rootArg, fixtures: z.array(z.object({ id: z.string().min(1), description: z.string().min(3), kind: z.enum(["valid", "invalid", "boundary", "edge"]), data: z.unknown() })).min(1) }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_data_save", async ({ app, root: r, fixtures }) => {
@@ -219,7 +219,8 @@ export function registerAnalysis(server: McpServer) {
     requireGate(root, app, kind === "design" ? 2 : 3, `qe_review_save kind ${kind}`);
     const known = new Set<string>((readDoc(root, app, "design", "test_cases")?.cases ?? []).map((k: any) => k.id));
     const errs: string[] = [];
-    const conf = items.filter((i) => i.confidence).map((i) => ({ tc_id: i.id, ...i.confidence! }));
+    const sha = (id: string) => subjectSha(root, app, kind, id) ?? undefined; // what was reviewed: a later change voids it
+    const conf = items.filter((i) => i.confidence).map((i) => ({ tc_id: i.id, ...i.confidence!, subject_sha: sha(i.id) }));
     for (const i of items) if (!known.has(i.id)) errs.push(`${i.id} is not a designed case`);
     // the rubric problems fail the save; a missing citation stays in the record as REJECT, the way the plugin shows it
     for (const c of checkDoc({ items: conf }, kind, root, true).items) for (const p of c.problems.filter((x) => !/cited evidence not found/.test(x))) errs.push(`${c.tc_id}: ${p}`);
@@ -234,7 +235,7 @@ export function registerAnalysis(server: McpServer) {
       const p = writeDoc(c, phase, "confidence", { kind, items: all, summary, _capture: capture }, [`# ${kind === "design" ? "Design" : "Code"} confidence: ${app}`, "", `${summary.count} reviewed · ${summary.approved} APPROVED · ${summary.revise} REVISE · ${summary.reject} REJECT · average ${summary.average} · evidence verified ${summary.evidence.verified}`, "", table(checked.map((x) => ({ case: x.tc_id, total: x.total, verdict: x.verdict, effective: x.effective, evidence: x.evidence, flaws: (x.flaws ?? []).map((f) => `${f.dimension}: ${f.evidence} — ${f.fix}`).join("<br>") || "-" })))].join("\n"));
       files.push(p.json, p.md);
     }
-    const aud = items.filter((i) => i.audit).map((i) => ({ id: i.id, ...i.audit! }));
+    const aud = items.filter((i) => i.audit).map((i) => ({ id: i.id, ...i.audit!, subject_sha: sha(i.id) }));
     if (aud.length) {
       const old = (readDoc(root, app, phase, "audit")?.verdicts ?? []).filter((x: any) => !aud.some((n) => n.id === x.id));
       const all = [...old, ...aud].sort((a, b) => a.id.localeCompare(b.id));

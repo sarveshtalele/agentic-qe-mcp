@@ -20,6 +20,6 @@ Activate during test planning review, prior to release dashboard generation, or 
 - **Orphan Test Detection:** Flags test cases that do not map to an approved requirement ID.
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/build-matrix.mjs" <requirements.json> <cases.json> <results.json>`. Prints the traceability matrix as JSON to stdout (entries with per-case results, coverage percent, uncovered count, orphan cases); writes nothing.
-Run `workflow_next (gate check)` before asking for a gate approval. It rebuilds `qe-output/<app>/coverage-map.md` (requirement, plan scenario, designed case, test file, result) and prints what that gate still needs; exit 1 while anything is missing. The approval hook runs the same check and refuses the gate until it passes, or until the user types `approve gate N with gaps: <reason>`.
-In Codex, paths are relative to this skill's folder.
+Run `skill_run` with script `build-matrix` and args `<requirements.json> <cases.json> <results.json>`. Prints the traceability matrix as JSON to stdout (entries with per-case results, coverage percent, uncovered count, orphan cases); writes nothing.
+Run `qe_gate_check` before asking for a gate approval. It rebuilds `qe-output/<app>/coverage-map.md` (requirement, plan scenario, designed case, test file, result) and prints what that gate still needs; exit 1 while anything is missing. The approval hook runs the same check and refuses the gate until it passes, or unless the person gives a reason to accept the gaps (withGaps on the gate step).
+The server runs these scripts (skill_run with skill, script and args); paths in args are relative to the repository. By hand: node <skill folder>/scripts/<name>.mjs.

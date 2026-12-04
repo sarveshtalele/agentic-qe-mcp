@@ -26,4 +26,4 @@ Activate when running `the qe-data skill (skill_run, or workflow_next in the qe-
 3. Write `04-design/fixtures.json` (ask before creating it).
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/synthesize-data.mjs" <spec.json>` with `{"kind":"user|boundary|pagination|auth", ...}` (see the header comment of the script for each shape). It prints deterministic JSON and writes nothing. In Codex, paths are relative to this skill's folder.
+Run `skill_run` with script `synthesize-data` and args `<spec.json>` with `{"kind":"user|boundary|pagination|auth", ...}` (see the header comment of the script for each shape). It prints deterministic JSON and writes nothing. Paths in args are relative to the repository.

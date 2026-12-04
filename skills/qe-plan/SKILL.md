@@ -11,16 +11,9 @@ metadata:
 <!-- Copied from the agentic-qe plugin for the MCP server (npm run skills): outputs are under qe-output/<app>/, scripts are bundled .mjs files the server runs, and skill_run / workflow_next replace the plugin's slash commands. -->
 
 # qe-plan
-Invoke: `the qe-plan skill (skill_run, or workflow_next in the qe-lifecycle workflow)` (Claude Code) or `$qe-plan` (Codex).
-
 ## Arguments
 
-Parse `$ARGUMENTS`. In Codex, read the arguments from the user's message. Positional `<app-name>` (required; selects `qe-output/<app-name>/`). Flag: `--risk-priority P0|P1|P2` (default: all priorities). If `<app-name>` is missing, ask the user for it; do not guess.
-
-## Usage
-```bash
-the qe-plan skill (skill_run, or workflow_next in the qe-lifecycle workflow) <app-name> [--risk-priority P0|P1|P2]
-```
+The arguments map to the step's input (workflow_submit, or skill_run with input); the input schema the server returns is what counts. Positional `<app-name>` (required; selects `qe-output/<app-name>/`). Flag: `--risk-priority P0|P1|P2` (default: all priorities). If `<app-name>` is missing, ask the user for it; do not guess.
 
 ## What it does
 1. Activates `planning-tests` skill and invokes `principal-test-architect`.
@@ -37,11 +30,11 @@ the qe-plan skill (skill_run, or workflow_next in the qe-lifecycle workflow) <ap
 
 ## Consent
 
-Before creating any file or folder, list every path you will create and wait for the user's explicit yes. Never create files or folders the user did not approve. Every document you create starts with a metadata header (doc_id, created_at, created_by, mode, source_commit).
+Do not create files yourself: send your work as the step's input and the server saves it (JSON and Markdown, with a metadata header).
 
-This command ends at Gate 2 (Plan). The user approves by typing the whole message `approve gate 2 for <app-name>` and rejects with `reject gate 2`; the plugin's UserPromptSubmit hook records only these exact messages. The live dashboard (started by the plugin at Gate 0) shows the gate, its documents and the next command, and updates as files change.
+This skill ends at Gate 2 (Plan). The server asks the person to approve it through a form when the gate's step runs (workflow_next, or the qe_gate_approve action); never approve it yourself or treat a chat message as an approval.
 
-On Codex, ask the user to type exactly `approve create <path>[, <path>]` for new files; Claude Code shows its own permission prompt instead. The plugin's UserPromptSubmit hook records only the approval phrases, and you never claim approval from anything else.
+The server writes every file itself, after its checks; files in the repository (tests, results) are written only after the person consents in the server's form.
 
 Paths this command may create: `qe-output/<app-name>/03-plan/strategy.md`, `qe-output/<app-name>/03-plan/plan.json`. Ledger entry appended to `.qe/ledger.jsonl`.
 

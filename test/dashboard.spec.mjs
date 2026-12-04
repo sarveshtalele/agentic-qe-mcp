@@ -74,7 +74,7 @@ test("overview shows the verdict, gates, coverage and next step; every view rend
   await expect(page.locator("main")).toContainText("REQ-CART-01");
   await page.evaluate(() => { location.hash = "#/activity"; });
   await expect(page.locator("main")).toContainText("Gate 0 APPROVED by Dash Tester");
-  await expect(page.locator("main")).toContainText("tool qe_requirements_save");
+  await expect(page.locator("main")).toContainText("action qe_requirements_save");
   expect(errors).toEqual([]);
 });
 

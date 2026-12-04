@@ -115,7 +115,7 @@ const sha256 = (buf: Buffer | string) => createHash("sha256").update(buf).digest
 export function registerBuild(server: McpServer) {
   server.registerTool("qe_tests_save", {
     title: "Write generated or healed test files",
-    description: "Needs Gate 3 (generate) or Gate 4 (heal). Writes test files the model generated, after the person consents through a form. Each file: a test file name, a `CASE_ID: TC-...` comment in its first 15 lines naming exactly the designed cases it implements, tests named tc_<app>_<nnn>_..., no TODO or always-true assertions, no secrets. An existing test the run did not generate is never overwritten. Heal mode needs a qe_heal_save entry per case and must keep the assertion count. Updates 05-generation/manifest. Same as /qe-generate.",
+    description: "Needs Gate 3 (generate) or Gate 4 (heal). Writes test files the model generated, after the person consents through a form. Each file: a test file name, a `CASE_ID: TC-...` comment in its first 15 lines naming exactly the designed cases it implements, tests named tc_<app>_<nnn>_..., no TODO or always-true assertions, no secrets. An existing test the run did not generate is never overwritten. Heal mode needs a qe_heal_save entry per case and must keep the assertion count. Updates 05-generation/manifest.",
     inputSchema: z.object({
       app: appArg, root: rootArg, mode: z.enum(["generate", "heal"]).default("generate"),
       files: z.array(z.object({ path: z.string().describe("relative to the root, in the project's test folder"), content: z.string().min(20), caseIds: z.array(z.string()).min(1), framework: z.string().optional() })).min(1).max(50)
@@ -163,7 +163,7 @@ export function registerBuild(server: McpServer) {
 
   server.registerTool("qe_tests_execute", {
     title: "Run the tests",
-    description: "Needs Gate 4. Runs one allowed runner (no shell; node --test, vitest, jest, playwright, pytest, maven, gradle, dotnet) after the person consents to the exact command, waits up to 15 minutes, reads the JUnit/TRX reports it wrote and maps each test to its case by the tc_<app>_<nnn> name. Writes 06-execution/summary.json/.md. Same as /qe-execute.",
+    description: "Needs Gate 4. Runs one allowed runner (no shell; node --test, vitest, jest, playwright, pytest, maven, gradle, dotnet) after the person consents to the exact command, waits up to 15 minutes, reads the JUnit/TRX reports it wrote and maps each test to its case by the tc_<app>_<nnn> name. Writes 06-execution/summary.json/.md.",
     inputSchema: z.object({ app: appArg, root: rootArg, runner: z.enum(["node-test", "vitest", "jest", "playwright", "pytest", "maven", "gradle", "dotnet"]), files: z.array(z.string()).default([]).describe("test files to run; default: the generated files in the manifest (node-test, vitest, jest, playwright, pytest)"), timeoutSec: z.number().int().min(10).max(900).default(900) }),
     outputSchema: ToolOut, annotations: WRITE_ONCE
   }, guarded("qe_tests_execute", async ({ app, root: r, runner, files, timeoutSec }, ctx) => {
@@ -205,7 +205,7 @@ export function registerBuild(server: McpServer) {
 
   server.registerTool("qe_heal_save", {
     title: "Save a failure diagnosis",
-    description: "Needs Gate 4. Records why each failed test failed: test-defect (the test is wrong: heal it with qe_tests_save mode heal), app-defect (a real bug: report it, never weaken the test), flaky or environment. Appends to 07-healing/audit_log.json/.md. Same as /qe-heal.",
+    description: "Needs Gate 4. Records why each failed test failed: test-defect (the test is wrong: heal it with qe_tests_save mode heal), app-defect (a real bug: report it, never weaken the test), flaky or environment. Appends to 07-healing/audit_log.json/.md.",
     inputSchema: z.object({ app: appArg, root: rootArg, entries: z.array(z.object({ caseId: z.string(), file: z.string(), classification: z.enum(["test-defect", "app-defect", "flaky", "environment"]), rootCause: z.string().min(10), evidence: z.string().min(3).describe("path:line or the failure message"), fix: z.string().min(5).describe("the change to the test, or the bug report for an app defect") })).min(1) }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_heal_save", async ({ app, root: r, entries }) => {
@@ -222,7 +222,7 @@ export function registerBuild(server: McpServer) {
 
   server.registerTool("qe_trace", {
     title: "Build the traceability matrix",
-    description: "Requirement -> scenario -> case -> test file -> result, by code from the saved documents. Writes 08-traceability/matrix.json/.md. Same as /qe-trace.",
+    description: "Requirement -> scenario -> case -> test file -> result, by code from the saved documents. Writes 08-traceability/matrix.json/.md.",
     inputSchema: z.object({ app: appArg, root: rootArg }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_trace", async ({ app, root: r }) => {
@@ -243,7 +243,7 @@ export function registerBuild(server: McpServer) {
 
   server.registerTool("qe_sync", {
     title: "Sync the manifest with the test files on disk",
-    description: "Needs Gate 3. Re-reads every test file: adds files that carry designed CASE_IDs but are missing from the manifest, drops manifest entries whose file is gone, and reports manual tests added since the run started. Writes 05-generation/manifest and qe-output/<app>/sync-report. Same as /qe-sync.",
+    description: "Needs Gate 3. Re-reads every test file: adds files that carry designed CASE_IDs but are missing from the manifest, drops manifest entries whose file is gone, and reports manual tests added since the run started. Writes 05-generation/manifest and qe-output/<app>/sync-report.",
     inputSchema: z.object({ app: appArg, root: rootArg }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_sync", async ({ app, root: r }) => {
@@ -265,7 +265,7 @@ export function registerBuild(server: McpServer) {
 
   server.registerTool("qe_sign", {
     title: "Release sign-off (Gate 5)",
-    description: "Needs Gate 4. Checks the release: every designed case has a result, no failing test, P0/P1 requirements traced. Then the signer (a person, through the form, never the model) approves or rejects. Writes 09-release/signoff.json/.md with an SHA-256 integrity block over the tests, results and gate reports, and the Gate 5 ledger entry. Same as /qe-sign.",
+    description: "Needs Gate 4. Checks the release: every designed case has a result, no failing test, P0/P1 requirements traced. Then the signer (a person, through the form, never the model) approves or rejects. Writes 09-release/signoff.json/.md with an SHA-256 integrity block over the tests, results and gate reports, and the Gate 5 ledger entry.",
     inputSchema: z.object({ app: appArg, root: rootArg, role: z.enum(["QE Lead", "Platform Admin"]).default("QE Lead") }),
     outputSchema: ToolOut, annotations: WRITE_ONCE
   }, guarded("qe_sign", async ({ app, root: r, role }, ctx) => {

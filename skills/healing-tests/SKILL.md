@@ -28,7 +28,7 @@ Activate when executing `the qe-heal skill (skill_run, or workflow_next in the q
 Failure signatures and the allowed or forbidden remediation for each: [references/HEALING_PATTERNS.md](references/HEALING_PATTERNS.md).
 
 ## Scripts
-- `node "${CLAUDE_SKILL_DIR}/scripts/diagnose-failure.mjs" <failure.json>` with `{"errorMessage","stackTrace"}` prints the category (`SELECTOR_DRIFT`, `APPLICATION_DEFECT`, `ENVIRONMENT_ERROR`) and whether it can be healed.
-- `node "${CLAUDE_SKILL_DIR}/scripts/apply-healing.mjs" <test-file> <broken-selector> <healed-selector>` prints the patched source in `patchedCode` and refuses any patch that changes the assertion count. It never writes the file; apply the diff with Edit after the user approves it.
+- `skill_run` with script `diagnose-failure` and args `<failure.json>` with `{"errorMessage","stackTrace"}` prints the category (`SELECTOR_DRIFT`, `APPLICATION_DEFECT`, `ENVIRONMENT_ERROR`) and whether it can be healed.
+- `skill_run` with script `apply-healing` and args `<test-file> <broken-selector> <healed-selector>` prints the patched source in `patchedCode` and refuses any patch that changes the assertion count. It never writes the file; apply the diff with Edit after the user approves it.
 
-In Codex, paths are relative to this skill's folder.
+The server runs these scripts (skill_run with skill, script and args); paths in args are relative to the repository. By hand: node <skill folder>/scripts/<name>.mjs.

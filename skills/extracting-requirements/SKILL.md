@@ -27,4 +27,4 @@ Activate when running `the qe-requirements skill (skill_run, or workflow_next in
 - See [references/REQUIREMENT_RULES.md](references/REQUIREMENT_RULES.md) for anti-hallucination and evidence guidelines.
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/extract-contracts.mjs" <requirements.json> [--root <repo>]` before presenting Gate 1. It prints `{accepted, rejected}` and exits 1 if any requirement has no evidence quote or, with `--root`, if the quote is not found verbatim in its source file (brownfield). Drop or fix every rejected requirement. It writes nothing. In Codex, paths are relative to this skill's folder.
+Run `skill_run` with script `extract-contracts` and args `<requirements.json> [--root <repo>]` before presenting Gate 1. It prints `{accepted, rejected}` and exits 1 if any requirement has no evidence quote or, with `--root`, if the quote is not found verbatim in its source file (brownfield). Drop or fix every rejected requirement. It writes nothing. Paths in args are relative to the repository.

@@ -20,14 +20,14 @@ Activate when running `the qe-stories skill (skill_run, or workflow_next in the 
 2. **Stories:** Write each as `**US-<APP>-NNN**: As a <user/role>, I want to <functionality/action> so that <business benefit/value>.` plus Given/When/Then acceptance criteria and a P1-P3 priority.
 3. **Cases:** Per story, at least 1 Positive, 2 Negative, 1 Exception. Boundary cases use `Negative (Boundary)`.
 4. **Export:** Build `cases.json` and run the script below. Fix every reported error and rerun.
-5. **Review:** Show the stories and table. Gate 1 (`approve gate 1 for <app>`) is approved after `the qe-requirements skill (skill_run, or workflow_next in the qe-lifecycle workflow)`.
+5. **Review:** Show the stories and table. Gate 1 (the server's Gate 1 form) is approved after `the qe-requirements skill (skill_run, or workflow_next in the qe-lifecycle workflow)`.
 
 Template, column definitions and a worked example: [references/TEMPLATE.md](references/TEMPLATE.md).
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/export-cases.mjs" <cases.json> <out-dir>`.
+Run `skill_run` with script `export-cases` and args `<cases.json> <out-dir>`.
 It validates the input (exit 1 with specific errors on failure) and writes `02-requirements/user_stories.md`, `02-requirements/test_cases.csv` and `02-requirements/jira_import.csv` into `<out-dir>`, each with a metadata header. List the three paths and get the user's yes before running.
 
 ## Jira
 Import `02-requirements/jira_import.csv` into Jira manually.
-In Codex, paths are relative to this skill's folder.
+The server runs these scripts (skill_run with skill, script and args); paths in args are relative to the repository. By hand: node <skill folder>/scripts/<name>.mjs.

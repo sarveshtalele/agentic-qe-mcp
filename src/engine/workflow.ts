@@ -6,16 +6,18 @@
 //   gate    { "id", "gate": 1-4 }                         the coverage check, then the person's approval form
 //   script  { "id", "skill", "script", "args": [...], "done"? }  the server runs a skill script
 // "done" says when a step is finished, read from what is on disk: { "gate": n } approved, { "doc": "phase.name" },
-// { "docs": [...] }, { "executionPassed": true }. Nothing else is stored, so an edit that reopens a gate makes its
+// { "docs": [...] }, { "executionPassed": true }, { "reviewed": "design" | "code" } (every case, or every generated test,
+// has a confidence review and an audit made after its last change). Nothing else is stored, so an edit that reopens a gate makes its
 // step current again. "when": { "mode": "greenfield" } or { "executionFailed": true } skips a step otherwise.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { actions } from "./actions.ts";
 import { contentDirs, loadSkills, type Skill } from "./skills.ts";
 import { gateStatus, readRun } from "./state.ts";
+import { buildCoverage } from "./coverage.ts";
 import { phaseRel, readDoc } from "./workspace.ts";
 
-export type Done = { gate?: number; doc?: string; docs?: string[]; executionPassed?: boolean };
+export type Done = { gate?: number; doc?: string; docs?: string[]; executionPassed?: boolean; reviewed?: "design" | "code" };
 export type Step = {
   id: string; title?: string; skill?: string; action?: string; actions?: string[]; args?: Record<string, unknown>;
   agents?: string[]; auto?: boolean; gate?: number; script?: string; scriptArgs?: string[];
@@ -62,6 +64,12 @@ export function isDone(root: string, app: string, s: Step): boolean {
   if (d.doc && !has(d.doc)) return false;
   if (d.docs && !d.docs.every(has)) return false;
   if (d.executionPassed && executionStatus(root, app) !== "PASS") return false;
+  if (d.reviewed) {
+    const cov = buildCoverage(root, app);
+    const tested = new Set(cov.tests.flatMap((t) => t.caseIds));
+    const due = cov.cases.filter((c) => d.reviewed === "design" || tested.has(c.id));
+    if (!due.length || !due.every((c) => (d.reviewed === "design" ? c.review && c.audit : c.codeReview && c.codeAudit))) return false;
+  }
   return true;
 }
 

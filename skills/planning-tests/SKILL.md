@@ -25,4 +25,4 @@ Activate when running `the qe-plan skill (skill_run, or workflow_next in the qe-
 6. **Output Delivery:** Write `03-plan/strategy.md` and `03-plan/plan.json`.
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/calculate-risk.mjs" <scores.json>` with `{"controlsCovered": 0-40, "levelFit": 0-30, "scenariosDerivable": 0-30}`. It prints `{score, verdict}`: `APPROVED` at 100, `REVISE` from 70, otherwise `REJECT`. It writes nothing. In Codex, paths are relative to this skill's folder.
+Run `skill_run` with script `calculate-risk` and args `<scores.json>` with `{"controlsCovered": 0-40, "levelFit": 0-30, "scenariosDerivable": 0-30}`. It prints `{score, verdict}`: `APPROVED` at 100, `REVISE` from 70, otherwise `REJECT`. It writes nothing. Paths in args are relative to the repository.

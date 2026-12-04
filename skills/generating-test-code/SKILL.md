@@ -25,4 +25,4 @@ Activate when running `the qe-generate skill (skill_run, or workflow_next in the
 7. **Rules per Language:** See [references/LANGUAGE_RULES.md](references/LANGUAGE_RULES.md). Pinned tool versions: [references/VERSIONS.md](references/VERSIONS.md).
 
 ## Scripts
-Run `node "${CLAUDE_SKILL_DIR}/scripts/emit-tests.mjs" <spec.json>` with `{"caseId","scenario","route","assertion"}`. It prints a validated Playwright test to stdout (exit 1 on an invalid `caseId` or route) and writes nothing; save the output only after the user approves the file. In Codex, paths are relative to this skill's folder.
+Run `skill_run` with script `emit-tests` and args `<spec.json>` with `{"caseId","scenario","route","assertion"}`. It prints a validated Playwright test to stdout (exit 1 on an invalid `caseId` or route) and writes nothing; save the output only after the user approves the file. Paths in args are relative to the repository.

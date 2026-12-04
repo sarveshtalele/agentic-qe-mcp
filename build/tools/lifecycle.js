@@ -68,7 +68,7 @@ export function nextStep(root, app) {
 export function registerLifecycle(server) {
     server.registerTool("qe_start", {
         title: "Start a QE run (Gate 0: Intake)",
-        description: "Opens a run for an application: detects greenfield or brownfield, scope and frameworks, shows the intake to the person and asks them to approve Gate 0. Creates qe-output/<app>/ only after that approval. Same as the plugin's /qe-start.",
+        description: "Opens a run for an application: detects greenfield or brownfield, scope and frameworks, shows the intake to the person and asks them to approve Gate 0. Creates qe-output/<app>/ only after that approval.",
         inputSchema: z.object({
             app: appArg, root: rootArg,
             mode: z.enum(["auto", "greenfield", "brownfield"]).default("auto").describe("auto: brownfield when code or tests exist"),
@@ -106,7 +106,7 @@ export function registerLifecycle(server) {
     }));
     server.registerTool("qe_discover", {
         title: "Discover the repository",
-        description: "Reads the repository by code: languages, frameworks, manifests, test runners, and every existing test file with its level, test and assertion counts (the brownfield regression baseline). Optional `findings` add the model's architecture notes. Same as /qe-discover.",
+        description: "Reads the repository by code: languages, frameworks, manifests, test runners, and every existing test file with its level, test and assertion counts (the brownfield regression baseline). Optional `findings` add the model's architecture notes.",
         inputSchema: z.object({
             app: appArg, root: rootArg,
             findings: z.object({
@@ -140,7 +140,7 @@ export function registerLifecycle(server) {
     }));
     server.registerTool("qe_gate_check", {
         title: "Check what a gate still needs",
-        description: "Builds the coverage map (requirement -> scenario -> case -> test -> result) from the saved documents and lists every gap that blocks gate N. Writes qe-output/<app>/coverage-map.json and .md. Same as check-gate.ts.",
+        description: "Builds the coverage map (requirement -> scenario -> case -> test -> result) from the saved documents and lists every gap that blocks gate N. Writes qe-output/<app>/coverage-map.json and .md.ts.",
         inputSchema: z.object({ app: appArg, root: rootArg, gate: z.number().int().min(1).max(5) }),
         outputSchema: ToolOut,
         annotations: WRITE
@@ -198,7 +198,7 @@ export function registerLifecycle(server) {
     }));
     server.registerTool("qe_doctor", {
         title: "Check the environment",
-        description: "Read-only: Node version, server version, root folder, git, detected test runners, and whether a run exists. Same as /qe-doctor.",
+        description: "Read-only: Node version, server version, root folder, git, detected test runners, and whether a run exists.",
         inputSchema: z.object({ root: rootArg, app: appArg.optional() }),
         outputSchema: ToolOut,
         annotations: RO

@@ -93,6 +93,8 @@ test("SPEC-073: submitting the current step runs its action and names the next s
   const r = await call("workflow_submit", { app: "demo", workflow: "hello", step: "start", input: { mode: "brownfield", scope: "unit" } });
   assert.notEqual(r.isError, true, r.text);
   assert.match(r.text, /next step "greet"/);
+  assert.match(r.text, /^Workflow: next step "greet"/m);
+  assert.doesNotMatch(r.text, /^Next:/m, "one next hint, from the workflow");
   const s = await call("workflow_next", { app: "demo", workflow: "hello" });
   assert.notEqual(s.isError, true, s.text);
   assert.deepEqual(s.structuredContent.json.hello, ["demo"]);

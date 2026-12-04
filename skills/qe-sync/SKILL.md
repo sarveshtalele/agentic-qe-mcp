@@ -11,16 +11,9 @@ metadata:
 <!-- Copied from the agentic-qe plugin for the MCP server (npm run skills): outputs are under qe-output/<app>/, scripts are bundled .mjs files the server runs, and skill_run / workflow_next replace the plugin's slash commands. -->
 
 # qe-sync
-Invoke: `the qe-sync skill (skill_run, or workflow_next in the qe-lifecycle workflow)` (Claude Code) or `$qe-sync` (Codex).
-
 ## Arguments
 
-Parse `$ARGUMENTS`. In Codex, read the arguments from the user's message. Positional `<app-name>` (required; selects `qe-output/<app-name>/`). No flags. If `<app-name>` is missing, ask the user for it; do not guess.
-
-## Usage
-```bash
-the qe-sync skill (skill_run, or workflow_next in the qe-lifecycle workflow) <app-name>
-```
+The arguments map to the step's input (workflow_submit, or skill_run with input); the input schema the server returns is what counts. Positional `<app-name>` (required; selects `qe-output/<app-name>/`). No flags. If `<app-name>` is missing, ask the user for it; do not guess.
 
 ## What it does
 The user changed or added tests outside the plugin (in an editor, or by asking for a change). This command updates the run's documents to match; it never writes or changes a test, and never creates a document that the layout does not already have.
@@ -38,7 +31,7 @@ This command writes only `qe-output/<app-name>/04-design/test_cases.json` (only 
 
 This command has no gate. A changed approved document reopens its gate; the user approves it again.
 
-On Codex, ask the user to type exactly `approve create <path>[, <path>]` for new files; Claude Code shows its own permission prompt instead. The plugin's UserPromptSubmit hook records only the approval phrases, and you never claim approval from anything else.
+The server writes every file itself, after its checks; files in the repository (tests, results) are written only after the person consents in the server's form.
 
 Paths this command may create: none. Ledger entry appended to `.qe/ledger.jsonl`.
 

@@ -22,7 +22,9 @@ import { buildCoverage, checkGate } from "./engine/coverage.ts";
 import { gateMarkdown } from "./engine/gates.ts";
 import { progressDir, readProgress } from "./engine/progress.ts";
 import { appendLedger, gateStatus, GATE_NAMES } from "./engine/state.ts";
-import { APP_RE, checkApp, findSecret, localIso, OUT, resolveRoot } from "./engine/workspace.ts";
+import { APP_RE, checkApp, findSecret, localIso, OUT, readDoc, resolveRoot } from "./engine/workspace.ts";
+import { loadWorkflows, progressOf } from "./engine/workflow.ts";
+import { actions } from "./engine/actions.ts";
 import { done, guarded, rootArg, ToolOut, WRITE } from "./tools/common.ts";
 
 const MAX_READ = 5 * 1024 * 1024, MAX_WRITE = 2 * 1024 * 1024, MAX_ZIP_FILE = 50 * 1024 * 1024;
@@ -123,6 +125,25 @@ interface Dash { server: Server; port: number; key: string; app: string; close()
 const running = new Map<string, Dash>();
 
 /** The full model the page renders (the plugin's /api/state shape). */
+/** The plugin's summary has a `runs` map per report; this server's has one run's totals. Results show either. */
+function execRunsOf(root: string, app: string, fromTrace: ReturnType<typeof collectTrace>["execRuns"]) {
+  if (fromTrace.length) return fromTrace;
+  const s = readDoc(root, app, "execution", "summary");
+  if (!s?.totals) return [];
+  const reports: string[] = Array.isArray(s.reports) ? s.reports : [];
+  return [{ file: reports.join(", ") || String(s.command ?? ""), label: `${s.runner ?? "run"}: ${reports.join(", ") || "no report written"}`, total: Number(s.totals.total ?? 0), passed: Number(s.totals.passed ?? 0), failed: Number(s.totals.failed ?? 0), skipped: Number(s.totals.skipped ?? 0), durationMs: Number(s.durationMs ?? 0), status: String(s.status ?? ""),
+    failures: (Array.isArray(s.failures) ? s.failures : []).map((f: any) => ({ name: String(f?.testName ?? f?.name ?? ""), message: String(f?.failureMessage ?? f?.message ?? "") })) }];
+}
+
+/** Where the qe-lifecycle workflow stands: the page's next step and which pipeline skills are settled (done or skipped). */
+function workflowOf(root: string, app: string) {
+  const wf = loadWorkflows().get("qe-lifecycle");
+  if (!wf) return null;
+  const p = progressOf(root, app, wf);
+  const settled = [...new Set(p.steps.map((s) => s.skill).filter((k): k is string => !!k))].filter((k) => p.steps.filter((s) => s.skill === k).every((s) => s.state === "done" || s.state === "skipped"));
+  return { current: p.current?.id ?? null, next: p.current?.skill ?? null, complete: !p.current, settled };
+}
+
 export function stateOf(root: string, app: string) {
   const t = collectTrace(root, app), docsDir = join(root, OUT, app), gates = gateStates(root, app);
   const caseReq = (c: { story_id?: string }) => (c.story_id ? norm(frId(c.story_id)) : "");
@@ -140,7 +161,7 @@ export function stateOf(root: string, app: string) {
     docs: phaseDocs(docsDir, app, p)
   }));
   // the MCP progress log joins the ledger in Activity: every tool call, with its outcome
-  const progress = readProgress(root, app, 300).map((e: any) => ({ time: String(e.at ?? ""), kind: `tool ${e.tool}`, detail: `${e.outcome}${e.gate !== undefined ? ` · gate ${e.gate}` : ""}${e.message ? ` · ${String(e.message).slice(0, 200)}` : ""}` }));
+  const progress = readProgress(root, app, 300).map((e: any) => ({ time: String(e.at ?? ""), kind: `${actions.has(e.tool) ? "action" : "tool"} ${e.tool}`, detail: `${e.outcome}${e.gate !== undefined ? ` · gate ${e.gate}` : ""}${e.message ? ` · ${String(e.message).slice(0, 200)}` : ""}` }));
   const ledger = [...t.ledger, ...progress].sort((a, b) => a.time.localeCompare(b.time)).slice(-500);
   let coverage = null;
   try {
@@ -158,7 +179,7 @@ export function stateOf(root: string, app: string) {
     gates: [0, 1, 2, 3, 4, 5].map((g) => ({ gate: g, name: GATE_NAMES[g], ...gates[g], cmd: GATE_TOOL[g], phrase: g === 0 ? `workflow_next app ${app} (step start)` : g === 5 ? `workflow_next app ${app} (step sign)` : `workflow_next app ${app} (step gate-${g})`, covers: (GATE_PHASES[g] ?? []).map((id) => PHASES.find((p) => p.id === id)?.title) })),
     reports: [0, 1, 2, 3, 4, 5].map((g) => { const rel = gateReportRel(g); return { gate: g, rel, path: `${docsRel(app)}/${rel}`, exists: existsSync(join(docsDir, rel)), missing: [], broken: [] }; }),
     evidence: evidenceOf(root, app), confidence: t.confidenceSummary, lowPasses: lowConfidencePasses(t),
-    phases, requirements, stories: t.stories, cases, executions: t.execRuns, defects, documents: t.documents,
+    phases, requirements, stories: t.stories, cases, executions: execRunsOf(root, app, t.execRuns), workflow: workflowOf(root, app), defects, documents: t.documents,
     ledger, ledgerTotal: t.ledgerTotal + progress.length
   };
 }
@@ -367,7 +388,7 @@ export function stopDashboards() { for (const [k, d] of running) { d.close(); ru
 export function registerDashboard(server: McpServer) {
   server.registerTool("qe_dashboard", {
     title: "Open the live dashboard",
-    description: "Starts the live QE dashboard on 127.0.0.1 for one run of the repository (or returns the one already running, switched to `app`) and returns its link. The page shows the overview and release verdict, the six gates with their documents and a live gate report, requirements, test cases, traceability, results, defects, evidence and activity (ledger and progress log). The person can edit and save run documents there (an edit to an approved gate turns it CHANGED; approve it again with qe_gate_approve) and download the run as a ZIP. The page cannot approve gates. Same as /qe-panel --serve.",
+    description: "Starts the live QE dashboard on 127.0.0.1 for one run of the repository (or returns the one already running, switched to `app`) and returns its link. The page shows the overview and release verdict, the six gates with their documents and a live gate report, requirements, test cases, traceability, results, defects, evidence and activity (ledger and progress log). The person can edit and save run documents there (an edit to an approved gate turns it CHANGED; approve it again with qe_gate_approve) and download the run as a ZIP. The page cannot approve gates.",
     inputSchema: z.object({ root: rootArg, app: z.string().optional().describe("Run to show (default: the newest)"), port: z.number().int().min(0).max(65535).optional().describe("Default 4180 (AGENTIC_QE_MCP_DASHBOARD_PORT); 0 picks a free port") }),
     outputSchema: ToolOut, annotations: WRITE
   }, guarded("qe_dashboard", async ({ root: r, app, port }) => {

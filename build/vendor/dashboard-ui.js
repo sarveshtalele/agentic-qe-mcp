@@ -301,7 +301,9 @@ function counts() {
   return { by: by, lv: lv };
 }
 function phaseDone(id) { return S.phases.some(function (p) { return p.id === id && p.docs.some(function (d) { return d.exists; }); }); }
-function nextStep() { for (var i = 0; i < S.pipeline.length; i++) if (!phaseDone(PHASE_OF[i])) return S.pipeline[i]; return null; }
+// agentic-qe-mcp: with the workflow state, a step is settled when the workflow says done or skipped (heal after a pass)
+function stepDone(i) { return S.workflow ? S.workflow.settled.indexOf(S.pipeline[i]) >= 0 : phaseDone(PHASE_OF[i]); }
+function nextStep() { if (S.workflow) return S.workflow.next; for (var i = 0; i < S.pipeline.length; i++) if (!phaseDone(PHASE_OF[i])) return S.pipeline[i]; return null; }
 function nextGate() { for (var i = 0; i < S.gates.length; i++) if (S.gates[i].status !== 'APPROVED') return S.gates[i]; return null; }
 // why every gate reads pending: an untrusted ledger is ignored, and the page must say so
 function trustNote() {
@@ -402,7 +404,7 @@ function viewOverview() {
   out.push(grid);
   out.push(h('h2', { class: 'section', text: 'Pipeline' }));
   var pipe = h('ol', { class: 'pipeline' });
-  S.pipeline.forEach(function (cmd, i) { var done = phaseDone(PHASE_OF[i]); pipe.appendChild(h('li', { class: done ? 'done' : cmd === ns ? 'next' : '' }, done ? h('span', { html: IC.ok, style: null }).firstChild : null, cmd.replace(/^qe[-_]/, '').replace(/_save$/, ''))); });
+  S.pipeline.forEach(function (cmd, i) { var done = stepDone(i); pipe.appendChild(h('li', { class: done ? 'done' : cmd === ns ? 'next' : '' }, done ? h('span', { html: IC.ok, style: null }).firstChild : null, cmd.replace(/^qe[-_]/, '').replace(/_save$/, ''))); });
   out.push(h('section', { class: 'tile' }, pipe));
   var lv = h('div', { class: 'kpis' });
   Object.keys(c.lv).forEach(function (l) { lv.appendChild(h('a', { class: 'tile kpi', href: hashOf('cases', { level: l }) }, h('div', { class: 'label', text: l + ' cases' }), h('div', { class: 'value', text: String(c.lv[l]) }))); });

@@ -11,16 +11,9 @@ metadata:
 <!-- Copied from the agentic-qe plugin for the MCP server (npm run skills): outputs are under qe-output/<app>/, scripts are bundled .mjs files the server runs, and skill_run / workflow_next replace the plugin's slash commands. -->
 
 # qe-stories
-Invoke: `the qe-stories skill (skill_run, or workflow_next in the qe-lifecycle workflow)` (Claude Code) or `$qe-stories` (Codex).
-
 ## Arguments
 
-Parse `$ARGUMENTS`. In Codex, read the arguments from the user's message. Positional `<app-name>` (required; selects `qe-output/<app-name>/`). Flag: `--from <prd-or-notes-path>` (default: none; ask the user to describe the application). If `<app-name>` is missing, ask the user for it; do not guess.
-
-## Usage
-```bash
-the qe-stories skill (skill_run, or workflow_next in the qe-lifecycle workflow) <app-name> [--from <path-to-prd-or-notes>]
-```
+The arguments map to the step's input (workflow_submit, or skill_run with input); the input schema the server returns is what counts. Positional `<app-name>` (required; selects `qe-output/<app-name>/`). Flag: `--from <prd-or-notes-path>` (default: none; ask the user to describe the application). If `<app-name>` is missing, ask the user for it; do not guess.
 
 ## What it does
 1. Activates the `authoring-user-stories` skill. Chain: in greenfield, `the qe-start skill (skill_run, or workflow_next in the qe-lifecycle workflow)` -> `the qe-discover skill (skill_run, or workflow_next in the qe-lifecycle workflow)` -> `the qe-stories skill (skill_run, or workflow_next in the qe-lifecycle workflow)` -> `the qe-requirements skill (skill_run, or workflow_next in the qe-lifecycle workflow)`; in brownfield it is optional.
@@ -32,11 +25,11 @@ the qe-stories skill (skill_run, or workflow_next in the qe-lifecycle workflow) 
 
 ## Consent
 
-Before creating any file or folder, list every path you will create and wait for the user's explicit yes. Never create files or folders the user did not approve. Every document you create starts with a metadata header (doc_id, created_at, created_by, mode, source_commit).
+Do not create files yourself: send your work as the step's input and the server saves it (JSON and Markdown, with a metadata header).
 
 This command has no gate. Gate 1 (Requirements) is approved once, after `the qe-requirements skill (skill_run, or workflow_next in the qe-lifecycle workflow)`, and covers the stories too.
 
-On Codex, ask the user to type exactly `approve create <path>[, <path>]` for new files; Claude Code shows its own permission prompt instead. The plugin's UserPromptSubmit hook records only the approval phrases, and you never claim approval from anything else.
+The server writes every file itself, after its checks; files in the repository (tests, results) are written only after the person consents in the server's form.
 
 Paths this command may create: `qe-output/<app-name>/02-requirements/user_stories.md`, `qe-output/<app-name>/02-requirements/test_cases.csv`, `qe-output/<app-name>/02-requirements/jira_import.csv`. Ledger entry appended to `.qe/ledger.jsonl`.
 

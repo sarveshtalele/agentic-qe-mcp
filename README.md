@@ -500,7 +500,7 @@ Then get the two reviews, ideally each in a fresh conversation so the reviewer d
 - run the `agent-confidence-reviewer` prompt: it scores each case against the repository on a 100-point rubric;
 - run the `agent-coverage-auditor` prompt: it checks that each case really covers its scenario.
 
-The assistant submits each review on the `design-review` step (action `qe_review_save`). Only a score of 100 counts as approved. Fix what the reviews flag, then ask *"Approve gate 3"*.
+The assistant submits each review on the `design-review` step (action `qe_review_save`). A score of 100 is APPROVED, 70 to 99 is REVISE and below 70 is REJECT. Gate 3 blocks REJECT cases, cases without a review or audit, and cases changed after their review; REVISE does not block, as in the plugin, so read what the reviews flag before you approve. Then ask *"Approve gate 3"*.
 
 ![Test cases](docs/images/dashboard-cases.png)
 

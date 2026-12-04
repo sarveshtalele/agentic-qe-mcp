@@ -2,6 +2,8 @@
 // Coverage of a run, read by code from qe-output/<app>/: requirement -> plan scenario -> designed case -> test file ->
 // result, and what each gate needs before it can be approved (SPEC-030..035). The rules are the plugin's
 // hooks/src/coverage.ts checkGate, ported to this server's document shapes.
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkDoc } from "../vendor/confidence.js";
 import { readTestFile, scanTests } from "../vendor/inventory.js";
@@ -15,18 +17,46 @@ export const CASE_ID = /^TC-[A-Z][A-Z0-9]*-\d{3,}$/;
 export const REQ_ID = /^(REQ|FR|NFR)-[A-Z0-9]+(?:-[A-Z0-9]+)*-?\d{2,}$/;
 const high = (p) => !p || /^(p0|p1)$/i.test(p.trim());
 const levelOf = (v) => LEVELS.includes(String(v)) ? v : null;
+/** What a review looked at, as sha256: the designed case (design) or the test files that carry the case (code).
+ *  A review records it as subject_sha; when the case or its tests change, the review no longer counts. */
+export function subjectSha(root, app, kind, id) {
+    const h = createHash("sha256");
+    if (kind === "design") {
+        const c = (readDoc(root, app, "design", "test_cases")?.cases ?? []).find((x) => String(x.id) === id);
+        return c ? h.update(JSON.stringify(c)).digest("hex") : null;
+    }
+    const files = (readDoc(root, app, "generation", "manifest")?.files ?? []).filter((f) => (f.caseIds ?? []).map(String).includes(id)).map((f) => String(f.path)).sort();
+    if (!files.length)
+        return null;
+    for (const f of files) {
+        const abs = resolve(root, f);
+        h.update(`${f}\0`);
+        if (isInside(root, abs) && existsSync(abs) && statSync(abs).isFile())
+            h.update(readFileSync(abs));
+        h.update("\0");
+    }
+    return h.digest("hex");
+}
+/** Reviews of a case that changed since (subject_sha differs) are left out; ids are returned as stale. */
+function fresh(root, app, kind, items, idOf) {
+    const keep = [], stale = [];
+    for (const x of items)
+        (x.subject_sha && x.subject_sha !== subjectSha(root, app, kind, idOf(x)) ? stale.push(idOf(x)) : keep.push(x));
+    return { keep, stale };
+}
 /** Effective verdict per id from a review record, after the plugin rubric checks (confidence.checkDoc). */
-function reviewVerdicts(root, doc, kind) {
+function reviewVerdicts(root, app, doc, kind) {
     const map = new Map(), problems = [];
     if (!doc)
-        return { map, problems };
-    const { items } = checkDoc(doc, kind, root, true);
+        return { map, problems, stale: [] };
+    const { keep, stale } = fresh(root, app, kind, Array.isArray(doc.items) ? doc.items : [], (x) => String(x.tc_id));
+    const { items } = checkDoc({ ...doc, items: keep }, kind, root, true);
     for (const i of items) {
         map.set(i.tc_id, i.effective);
         if (i.problems.length)
             problems.push(`${i.tc_id}: ${i.problems[0]}`);
     }
-    return { map, problems };
+    return { map, problems, stale };
 }
 export function buildCoverage(root, app) {
     const req = readDoc(root, app, "requirements", "requirements");
@@ -36,9 +66,9 @@ export function buildCoverage(root, app) {
     const summary = readDoc(root, app, "execution", "summary");
     const requirements = (req?.requirements ?? []).map((r) => ({ id: String(r.id), priority: String(r.priority ?? ""), evidence: !!(r.evidence && (r.evidence.file || r.evidence.storyId)) }));
     const scenarios = (plan?.scenarios ?? []).map((s) => ({ id: String(s.id ?? ""), area: String(s.area ?? ""), level: levelOf(s.level), priority: s.priority, requirementIds: (s.requirementIds ?? []).map(String) }));
-    const dReview = reviewVerdicts(root, readDoc(root, app, "design", "confidence"), "design");
-    const cReview = reviewVerdicts(root, readDoc(root, app, "generation", "confidence"), "code");
-    const audit = (phase) => new Map((readDoc(root, app, phase, "audit")?.verdicts ?? []).map((v) => [String(v.id), String(v.verdict)]));
+    const dReview = reviewVerdicts(root, app, readDoc(root, app, "design", "confidence"), "design");
+    const cReview = reviewVerdicts(root, app, readDoc(root, app, "generation", "confidence"), "code");
+    const audit = (phase) => new Map(fresh(root, app, phase === "design" ? "design" : "code", readDoc(root, app, phase, "audit")?.verdicts ?? [], (v) => String(v.id)).keep.map((v) => [String(v.id), String(v.verdict)]));
     const dAudit = audit("design"), cAudit = audit("generation");
     const cases = (design?.cases ?? []).map((c) => {
         const id = String(c.id);
@@ -58,7 +88,7 @@ export function buildCoverage(root, app) {
         app, requirements, scenarios, skippedLevels: (plan?.skippedLevels ?? []).map((x) => ({ level: String(x.level), reason: String(x.reason ?? "") })),
         declaredScenarios: Number.isFinite(Number(plan?.totalScenarios)) ? Number(plan.totalScenarios) : null,
         cases, tests, results,
-        reviews: { design: dReview.map.size, code: cReview.map.size, designProblems: dReview.problems, codeProblems: cReview.problems },
+        reviews: { design: dReview.map.size, code: cReview.map.size, designProblems: dReview.problems, codeProblems: cReview.problems, designStale: dReview.stale, codeStale: cReview.stale },
         inventory: { files: inv.files.length, tests: inv.files.reduce((a, f) => a + f.tests, 0), withMarkers: inv.files.filter((f) => f.markers.length).length, manifest: tests.length }
     };
 }
@@ -105,6 +135,8 @@ export function checkGate(cov, gate) {
         const unlinked = cov.cases.filter((c) => !c.scenarioIds.length || c.scenarioIds.some((id) => !known.has(id))).map((c) => c.id);
         if (unlinked.length)
             gap("cases whose planScenarioIds are missing or not in the plan", unlinked);
+        if (cov.reviews.designStale.length)
+            gap("cases changed after their design review (review them again)", cov.reviews.designStale);
         const noReview = cov.cases.filter((c) => !c.review).map((c) => c.id);
         if (noReview.length)
             gap("cases with no design confidence review (agent-confidence-reviewer, then qe_review_save)", noReview);
@@ -135,6 +167,8 @@ export function checkGate(cov, gate) {
         const foreign = [...markerOf.keys()].filter((id) => !ids.has(id));
         if (foreign.length)
             gap("CASE_ID markers that are not designed case ids", foreign);
+        if (cov.reviews.codeStale.length)
+            gap("tests changed after their code review (review them again)", cov.reviews.codeStale);
         const noCode = cov.cases.filter((c) => markerOf.has(c.id) && !c.codeReview).map((c) => c.id);
         if (noCode.length)
             gap("generated tests with no code confidence review", noCode);

@@ -225,6 +225,18 @@ test("SPEC-024: editing a generated test after Gate 4 reopens Gate 4", async () 
   assert.match((await call("qe_status", {})).text, /G4 CHANGED/);
 });
 
+test("SPEC-032: a code review of a test that changed since does not count", async () => {
+  assert.match((await call("qe_gate_check", { gate: 4 })).text, /tests changed after their code review/);
+});
+
+test("the dashboard model has the execution run and a finished workflow", async () => {
+  const { stateOf } = await import("../build/dashboard.js");
+  const s = stateOf(root, APP);
+  assert.ok(s.executions.length >= 1, "Results has the run from summary.json");
+  assert.equal(s.executions[0].passed, 2);
+  assert.ok(Array.isArray(s.workflow.settled));
+});
+
 test("SPEC-026/063: every call on the run is in its progress log, in the project-scope folder", async () => {
   const { readdirSync } = await import("node:fs");
   const dir = join(root, ".agentic-qe-mcp", "runs");

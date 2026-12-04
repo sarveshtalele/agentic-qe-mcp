@@ -13,7 +13,7 @@ metadata:
 The plugin writes no HTML reports. Since 1.4.0 the live dashboard is the single source of truth for a QE run: a local web page that reads `qe-output/<app>/` and `results/` as they change.
 
 ## When to use
-The dashboard starts by itself after Gate 0 (`approve gate 0 for <app>`). Use this skill when the user asks for a report or dashboard, or the dashboard is not running.
+The dashboard starts by itself after Gate 0 (the server's Gate 0 form). Use this skill when the user asks for a report or dashboard, or the dashboard is not running.
 
 ## Steps
 1. Ask the user to run `the qe-panel skill (skill_run, or workflow_next in the qe-lifecycle workflow)` (show the command so they can copy it). It prints the link of the running dashboard, or starts one. Never write the link into a file.
@@ -24,7 +24,7 @@ The dashboard starts by itself after Gate 0 (`approve gate 0 for <app>`). Use th
 - Gate page: the gate's Markdown report and one card per artifact. Opening a card renders the document cleanly: Markdown with its images, JSON as tables and records (never raw), CSV as a table. Documents are edited only here, inside their gate; saving reopens that gate and every later approved gate, and the page shows the approval phrases to type.
 - Insights: requirements, test cases, traceability, results, defects (why each failed and how to fix it), the evidence gallery with the screenshot guardrail, and the ledger activity.
 - Download ZIP of all artifacts. Light, dark and auto themes.
-- A read-only HTML snapshot, `qe-output/<app>/09-release/dashboard.html`, written after `approve gate 5` or by `the qe-panel skill (skill_run, or workflow_next in the qe-lifecycle workflow) --export`: documents pre-rendered, screenshots embedded, no server needed.
+- A read-only HTML snapshot, `qe-output/<app>/09-release/dashboard.html`, written after the server's Gate 5 form or by `the qe-panel skill (skill_run, or workflow_next in the qe-lifecycle workflow) --export`: documents pre-rendered, screenshots embedded, no server needed.
 
 ## Scripts
 `build-trace-report` (built into the server: `qe_dashboard`) is the data layer (`collectTrace(root, app)`). It reads the phase folders and the pre-1.4.0 flat file names, both case schemas (`tc_id`/`caseId`), and JUnit, TRX and Playwright results. `html` (built into the server: `qe_dashboard`) holds the escaping, Markdown (with images through a resolver) and CSV helpers, and renders JSON as a readable document. `gate-report-md` (built into the server: `workflow_next (gate)`) builds the Markdown gate report the approval hook writes to `qe-output/<app>/<phase>/gate-<N>-report.md` after each approval; the Gate 5 report embeds every screenshot in `06-execution/evidence/`, and `checkReportImages` is the guardrail the dashboard shows. The server and page live in `skills/qe-panel/scripts/`.

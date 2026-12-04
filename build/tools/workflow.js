@@ -74,6 +74,15 @@ async function runSkillScript(s, name, args, ctx, root, app) {
     await dispatch({ event: "script.after", root, app, skill: s.name, script: name, args, ok });
     return text([`${s.name}/${name}: ${r.timedOut ? "timed out" : `exit ${r.code}`}`, r.stdout.slice(0, 20000), r.stderr ? `stderr:\n${r.stderr.slice(0, 4000)}` : ""].filter(Boolean).join("\n"), { ok, skill: s.name, script: name, exitCode: r.code, timedOut: r.timedOut, json: r.json ?? null });
 }
+/** Inside a workflow the workflow names the next step, so the action's own "Next:" hint is replaced by it. */
+function withWorkflowNext(res, root, app, wf) {
+    if (!res || res.resultType === "input_required" || res.inputRequests || res.isError)
+        return res;
+    const after = progressOf(root, app, wf).current;
+    const note = after ? `Workflow: next step "${after.id}" (${after.title ?? after.id}): call workflow_next.` : `Workflow ${wf.name} is complete.`;
+    const content = (res.content ?? []).map((c) => (c.type === "text" ? { ...c, text: String(c.text).replace(/^Next: .*$\n?/m, "").trimEnd() } : c));
+    return { ...res, content: [...content, { type: "text", text: note }], ...(res.structuredContent ? { structuredContent: { ...res.structuredContent, next: after ? `workflow_next (step ${after.id})` : "done" } } : {}) };
+}
 function stepInstructions(wf, s, app) {
     const skill = s.skill ? loadSkills().get(s.skill) : undefined;
     const acts = stepActions(s).map((n) => actions.get(n));
@@ -81,6 +90,7 @@ function stepInstructions(wf, s, app) {
         `Workflow ${wf.name}, step "${s.id}" (${s.title ?? s.id}) for app ${app}.`,
         `Do the work below, then call workflow_submit with workflow "${wf.name}", step "${s.id}"${acts.length > 1 ? `, action (one of ${acts.map((a) => a.name).join(", ")})` : ""} and input as described. The server checks the input and saves JSON + Markdown under qe-output/${app}/.`,
         "Rules: never write qe-output/ or test files yourself; never answer a gate or consent form for the person.",
+        "Send the input schema below. Where the skill text shows the plugin's file format (for example tc_id, kind, a JSON file to write), the server writes that file from your input.",
         ...(s.agents?.length ? [`Agents for this step: ${s.agents.map((x) => `agent-${x}`).join(", ")}${s.agents.some((x) => /reviewer|auditor/.test(x)) ? " (run reviewers in a fresh context, not the one that wrote the work)" : ""}.`] : []),
         "", ...acts.map((a) => describeAction(a, s.args)),
         ...(skill ? ["", `## Skill ${skill.name}`, skillBody(skill).replace(/<app-name>/g, app)] : []),
@@ -159,11 +169,11 @@ export function registerWorkflowTools(server) {
         const where = { root, app, workflow, step: s.id, skill: s.skill };
         const kind = stepKind(s);
         if (kind === "gate")
-            return runAction(actions.get("qe_gate_approve"), { app, root, gate: s.gate, ...(withGaps ? { withGaps } : {}) }, ctx, where);
+            return withWorkflowNext(await runAction(actions.get("qe_gate_approve"), { app, root, gate: s.gate, ...(withGaps ? { withGaps } : {}) }, ctx, where), root, app, wf);
         if (kind === "script")
-            return runSkillScript(loadSkills().get(s.skill), s.script, (s.scriptArgs ?? []).map((x) => x.replace(/\{app\}/g, app)), ctx, root, app);
+            return withWorkflowNext(await runSkillScript(loadSkills().get(s.skill), s.script, (s.scriptArgs ?? []).map((x) => x.replace(/\{app\}/g, app)), ctx, root, app), root, app, wf);
         if (s.auto)
-            return runAction(actions.get(stepActions(s)[0]), { ...s.args, app, root }, ctx, where);
+            return withWorkflowNext(await runAction(actions.get(stepActions(s)[0]), { ...s.args, app, root }, ctx, where), root, app, wf);
         return text(stepInstructions(wf, s, app), { workflow, app, current: s.id, actions: stepActions(s), submit: "workflow_submit" });
     }));
     server.registerTool("workflow_submit", {
@@ -189,10 +199,6 @@ export function registerWorkflowTools(server) {
         if (!allowed.includes(a))
             fail(`step "${step}" allows ${allowed.join(", ")}, not ${a}`);
         const res = await runAction(actions.get(a), { ...input, ...cur.args, app, root }, ctx, { root, app, workflow, step, skill: cur.skill });
-        if (res?.resultType === "input_required" || res?.inputRequests || res?.isError)
-            return res;
-        const after = progressOf(root, app, wf).current;
-        const note = after ? `Workflow: next step "${after.id}" (${after.title ?? after.id}): call workflow_next.` : `Workflow ${workflow} is complete.`;
-        return { ...res, content: [...(res.content ?? []), { type: "text", text: note }] };
+        return withWorkflowNext(res, root, app, wf);
     }));
 }

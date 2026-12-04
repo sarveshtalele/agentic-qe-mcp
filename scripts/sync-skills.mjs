@@ -16,7 +16,7 @@ const OUT = join(HERE, "skills");
 const CAPABILITY = ["analyzing-repositories", "authoring-user-stories", "building-qe-dashboard", "designing-test-cases", "executing-tests", "extracting-requirements", "generating-test-code", "generating-test-data", "healing-tests", "planning-tests", "tracing-coverage"];
 const COMMAND = ["qe-start", "qe-discover", "qe-stories", "qe-requirements", "qe-plan", "qe-design", "qe-data", "qe-generate", "qe-execute", "qe-heal", "qe-trace", "qe-sync", "qe-sign", "qe-doctor", "qe-panel"];
 /** Scripts the server does itself: not bundled; SKILL.md points to the tool or workflow step. */
-const REPLACED = { "check-gate": "workflow_next (gate check)", "build-trace-report": "qe_dashboard", "gate-report-md": "workflow_next (gate)", html: "qe_dashboard" };
+const REPLACED = { "check-gate": "qe_gate_check", "build-trace-report": "qe_dashboard", "gate-report-md": "workflow_next (gate)", html: "qe_dashboard" };
 /** Skills whose plugin scripts install or draw the plugin itself: the server has its own (qe_doctor, qe_dashboard). */
 const NO_SCRIPTS = new Set(["qe-doctor", "qe-panel"]);
 /** Their SKILL.md body is about the plugin's own scripts; the server's text replaces it (the frontmatter is kept). */
@@ -41,6 +41,20 @@ function mcpText(text, bundled) {
   t = t.replace(/`node "\$\{CLAUDE_SKILL_DIR\}\/\.\.\/[\w-]+\/scripts\/check-gate\.ts"[^`]*--gate (\d)[^`]*`/g, "the Gate $1 check (the workflow's gate-$1 step, or skill_run skill qe-panel action qe_gate_check)")
     .replace(/types `approve gate (\d) for <app-name>`/g, "approves Gate $1 in the server's form (the workflow's gate step, or qe_gate_approve)");
   for (const name of bundled) t = t.replace(new RegExp(`scripts/${name}\\.ts`, "g"), `scripts/${name}.mjs`);
+  // the plugin's chat-typed approvals, slash-command usage and Codex notes: the server asks through forms and takes input
+  t = t.replace(/^This command ends at Gate (\d) \(([^)]+)\)\..*$/gm, "This skill ends at Gate $1 ($2). The server asks the person to approve it through a form when the gate's step runs (workflow_next, or the qe_gate_approve action); never approve it yourself or treat a chat message as an approval.")
+    .replace(/(?:asks|ask) the (?:user|signer) to type `approve gate (\d)[^`]*`(?: \(or `reject gate \d`\))?/g, "asks the person to approve Gate $1 in the server's form")
+    .replace(/waits for `approve gate (\d)[^`]*`/g, "waits for the person's Gate $1 approval in the server's form")
+    .replace(/until the user types `approve gate N with gaps: <reason>`/g, "unless the person gives a reason to accept the gaps (withGaps on the gate step)")
+    .replace(/`approve gate (\d)[^`]*`/g, "the server's Gate $1 form")
+    .replace(/^Invoke: .*\n+/m, "")
+    .replace(/## Usage\n+```[a-z]*\n[\s\S]*?```\n+/, "")
+    .replace(/^On Codex, ask the user to type exactly `approve create[^\n]*$/gm, "The server writes every file itself, after its checks; files in the repository (tests, results) are written only after the person consents in the server's form.")
+    .replace(/^Before creating any file or folder, list every path you will create and wait for the user's explicit yes\. Never create files or folders the user did not approve\. Every document you create starts with a metadata header \([^)]*\)\.$/gm, "Do not create files yourself: send your work as the step's input and the server saves it (JSON and Markdown, with a metadata header).")
+    .replace(/`node "\$\{CLAUDE_SKILL_DIR\}\/scripts\/([\w-]+)\.mjs"\s*([^`]*)`/g, (m, n, rest) => `\`skill_run\` with script \`${n}\`${rest.trim() ? ` and args \`${rest.trim()}\`` : ""}`)
+    .replace(/ In Codex, paths are relative to this skill's folder\./g, " Paths in args are relative to the repository.")
+    .replace(/^In Codex, paths are relative to this skill's folder\.$/gm, "The server runs these scripts (skill_run with skill, script and args); paths in args are relative to the repository. By hand: node <skill folder>/scripts/<name>.mjs.")
+    .replace(/Parse `\$ARGUMENTS`\. In Codex, read the arguments from the user's message\. /g, "The arguments map to the step's input (workflow_submit, or skill_run with input); the input schema the server returns is what counts. ");
   t = t.replace(/`([\w-]+)\.ts`/g, (m, n) => (OWNER.has(n) && !(n in REPLACED) ? `the ${n} script (skill_run skill ${OWNER.get(n)} script ${n})` : m));
   return t.replace(/\/agentic-qe:(qe-[a-z]+)(?: --serve(?: --link)?)?/g, (m, c) => (COMMAND.includes(c) ? `the ${c} skill (skill_run, or workflow_next in the qe-lifecycle workflow)` : m));
 }

@@ -24,18 +24,18 @@ Set `BASE_URL` in the environment. If the Playwright MCP server is connected (`m
 In greenfield mode the first run of test-first suites records a RED baseline: failures are expected until the app exists and are reported as baseline, not as defects.
 
 ## Screenshot evidence (required)
-Run every UI suite with screenshots on (`screenshot: "on"`, or `testInfo.attach` per step). After the run, copy them out of the Playwright report: `node "${CLAUDE_SKILL_DIR}/scripts/collect-evidence.mjs" results/playwright.json qe-output/<app>/06-execution/evidence/e2e`. It writes `<caseId>-<step>.png` for each image attachment (base64 bodies and files), keeps only real PNG or JPEG data up to 5 MB, and refuses paths outside the project. `test-results/` is cleaned by the next run, so a screenshot that is not copied here is lost. The Gate 5 report embeds every image in `06-execution/evidence/`, and the dashboard flags any it does not show.
+Run every UI suite with screenshots on (`screenshot: "on"`, or `testInfo.attach` per step). After the run, copy them out of the Playwright report: `skill_run` with script `collect-evidence` and args `results/playwright.json qe-output/<app>/06-execution/evidence/e2e`. It writes `<caseId>-<step>.png` for each image attachment (base64 bodies and files), keeps only real PNG or JPEG data up to 5 MB, and refuses paths outside the project. `test-results/` is cleaned by the next run, so a screenshot that is not copied here is lost. The Gate 5 report embeds every image in `06-execution/evidence/`, and the dashboard flags any it does not show.
 
 ## MCP evidence
-After the UI suite runs, write a plan `[{caseId, url, title?}]` from each E2E case's page to `qe-output/<app>/06-execution/evidence/mcp-plan.json` and run `node "${CLAUDE_SKILL_DIR}/scripts/mcp-evidence.mjs" qe-output/<app>/06-execution/evidence/mcp-plan.json qe-output/<app>/06-execution/evidence/mcp/`. It drives the Playwright MCP server headless and writes `<caseId>.png`, `<caseId>.snapshot.md` and `mcp-evidence.json`. With `BASE_URL` set, only its exact origin (host and port) is visited. Without it, only `localhost` URLs on the ports named in the plan (or `--port`) are visited, and well-known service ports are refused. A page that redirects to any other origin is recorded as `ok: false`; the redirect is detected after the browser follows it. If the MCP server cannot start (offline, or Node tooling missing), record "MCP evidence skipped: <reason>" and continue; test-runner screenshots remain the primary evidence.
+After the UI suite runs, write a plan `[{caseId, url, title?}]` from each E2E case's page to `qe-output/<app>/06-execution/evidence/mcp-plan.json` and run `skill_run` with script `mcp-evidence` and args `qe-output/<app>/06-execution/evidence/mcp-plan.json qe-output/<app>/06-execution/evidence/mcp/`. It drives the Playwright MCP server headless and writes `<caseId>.png`, `<caseId>.snapshot.md` and `mcp-evidence.json`. With `BASE_URL` set, only its exact origin (host and port) is visited. Without it, only `localhost` URLs on the ports named in the plan (or `--port`) are visited, and well-known service ports are refused. A page that redirects to any other origin is recorded as `ok: false`; the redirect is detected after the browser follows it. If the MCP server cannot start (offline, or Node tooling missing), record "MCP evidence skipped: <reason>" and continue; test-runner screenshots remain the primary evidence.
 
 ## Scripts
-- `node "${CLAUDE_SKILL_DIR}/scripts/parse-junit.mjs" <results/junit.xml>` prints a JSON summary (total, passed, failed, skipped, durationMs, status, failures, cases); writes nothing.
-- `node "${CLAUDE_SKILL_DIR}/scripts/run-isolated.mjs" <total> <passed> <failed> <durationMs>` prints the verdict for raw counts (`INCONCLUSIVE` when total is 0).
+- `skill_run` with script `parse-junit` and args `<results/junit.xml>` prints a JSON summary (total, passed, failed, skipped, durationMs, status, failures, cases); writes nothing.
+- `skill_run` with script `run-isolated` and args `<total> <passed> <failed> <durationMs>` prints the verdict for raw counts (`INCONCLUSIVE` when total is 0).
 - `scripts/mcp-evidence.mjs`: see MCP evidence above.
 - `scripts/collect-evidence.mjs`: see Screenshot evidence above.
 
-In Codex, paths are relative to this skill's folder.
+The server runs these scripts (skill_run with skill, script and args); paths in args are relative to the repository. By hand: node <skill folder>/scripts/<name>.mjs.
 
 ## Verdict Integrity Rule
 A run is ONLY marked `PASS` if test evidence confirms at least one executed passing test and zero failures. Empty suites or configuration errors are strictly marked `INCONCLUSIVE`.

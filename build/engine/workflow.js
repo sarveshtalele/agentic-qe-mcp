@@ -6,13 +6,15 @@
 //   gate    { "id", "gate": 1-4 }                         the coverage check, then the person's approval form
 //   script  { "id", "skill", "script", "args": [...], "done"? }  the server runs a skill script
 // "done" says when a step is finished, read from what is on disk: { "gate": n } approved, { "doc": "phase.name" },
-// { "docs": [...] }, { "executionPassed": true }. Nothing else is stored, so an edit that reopens a gate makes its
+// { "docs": [...] }, { "executionPassed": true }, { "reviewed": "design" | "code" } (every case, or every generated test,
+// has a confidence review and an audit made after its last change). Nothing else is stored, so an edit that reopens a gate makes its
 // step current again. "when": { "mode": "greenfield" } or { "executionFailed": true } skips a step otherwise.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { actions } from "./actions.js";
 import { contentDirs, loadSkills } from "./skills.js";
 import { gateStatus, readRun } from "./state.js";
+import { buildCoverage } from "./coverage.js";
 import { phaseRel, readDoc } from "./workspace.js";
 export const stepKind = (s) => (s.gate !== undefined ? "gate" : s.script ? "script" : "action");
 export const stepActions = (s) => (s.gate !== undefined ? ["qe_gate_approve"] : s.actions ?? (s.action ? [s.action] : []));
@@ -65,6 +67,13 @@ export function isDone(root, app, s) {
         return false;
     if (d.executionPassed && executionStatus(root, app) !== "PASS")
         return false;
+    if (d.reviewed) {
+        const cov = buildCoverage(root, app);
+        const tested = new Set(cov.tests.flatMap((t) => t.caseIds));
+        const due = cov.cases.filter((c) => d.reviewed === "design" || tested.has(c.id));
+        if (!due.length || !due.every((c) => (d.reviewed === "design" ? c.review && c.audit : c.codeReview && c.codeAudit)))
+            return false;
+    }
     return true;
 }
 export function applies(root, app, s) {
