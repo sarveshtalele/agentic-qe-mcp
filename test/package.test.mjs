@@ -24,3 +24,10 @@ test("SPEC-066: every script a skill names is shipped as a runnable .mjs, and no
     for (const [, rel] of md.matchAll(/\]\(((?:assets|references|scripts)\/[^)#\s]+)\)|`((?:assets|references)\/[\w./-]+)`/g).map((m) => [m[0], m[1] ?? m[2]])) assert.ok(existsSync(join(ROOT, "assets", "skills", s, rel)), `${s}: ${rel} is missing`);
   }
 });
+
+test("SPEC-066: run by a person, the binary answers --version and --help instead of waiting silently", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const bin = join(ROOT, "build", "index.js");
+  assert.equal(execFileSync(process.execPath, [bin, "--version"], { encoding: "utf-8" }).trim(), VERSION);
+  assert.match(execFileSync(process.execPath, [bin, "--help"], { encoding: "utf-8" }), /This is an MCP server/);
+});

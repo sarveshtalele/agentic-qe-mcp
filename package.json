@@ -1,6 +1,6 @@
 {
   "name": "agentic-qe-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "MCP server for the agentic-qe gated QE lifecycle: requirements, plan, design, generated tests, execution, traceability and release sign-off, every output as JSON and Markdown",

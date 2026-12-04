@@ -9,7 +9,7 @@ import { isInside } from "../vendor/util.ts";
 import { PHASES } from "../vendor/layout.ts";
 import { toMarkdown } from "./markdown.ts";
 
-export const VERSION = "0.2.0"; // keep in step with package.json (test/lifecycle.test.mjs checks)
+export const VERSION = "0.2.1"; // keep in step with package.json (test/package.test.mjs checks)
 export const OUT = "qe-output";
 export const APP_RE = /^[A-Za-z0-9._-]{1,64}$/;
 

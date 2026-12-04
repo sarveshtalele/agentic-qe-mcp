@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { isInside } from "../vendor/util.js";
 import { PHASES } from "../vendor/layout.js";
 import { toMarkdown } from "./markdown.js";
-export const VERSION = "0.2.0"; // keep in step with package.json (test/lifecycle.test.mjs checks)
+export const VERSION = "0.2.1"; // keep in step with package.json (test/package.test.mjs checks)
 export const OUT = "qe-output";
 export const APP_RE = /^[A-Za-z0-9._-]{1,64}$/;
 /** A rule the caller broke: the tool turns it into an isError result with the reasons (SPEC-004). */

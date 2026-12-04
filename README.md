@@ -5,56 +5,159 @@
 -->
 # agentic-qe-mcp
 
+[![CI](https://github.com/sarveshtalele/agentic-qe-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/sarveshtalele/agentic-qe-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sarveshtalele/agentic-qe-mcp)](https://github.com/sarveshtalele/agentic-qe-mcp/releases)
+![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933)
+![macOS | Windows | Linux](https://img.shields.io/badge/os-macOS%20%7C%20Windows%20%7C%20Linux-informational)
+![MCP](https://img.shields.io/badge/MCP-2026--07--28-blueviolet)
+
 **A gated test engineering lifecycle for any repository, as an MCP server.** It brings the [agentic-qe](https://github.com/sarveshtalele/agentic-qe) Claude Code plugin to any MCP client: Claude Code, Claude Desktop, Codex, Antigravity and VS Code.
 
-Your AI assistant writes the requirements, plan, test cases, test code and reviews. The server checks them against the real repository, saves every output as **JSON and Markdown**, runs the tests, traces each requirement to a result, and keeps a tamper-evident ledger. **A person approves each of the six gates** through a form in the client. The model cannot approve them.
+Your AI assistant writes the requirements, plan, test cases, test code and reviews. The server checks each of them against the real repository, saves every output as **JSON and Markdown**, runs the tests, traces each requirement to a result and keeps a tamper-evident ledger. **A person approves each of the six gates** through a form in the client. The model cannot approve them.
 
 ![Dashboard](docs/images/dashboard.png)
 
+## Features
+
+- **Six human gates.** Intake, requirements, plan, design, test code and release. Each needs a person's answer in a form; the approval is recorded with a fingerprint, and a later edit reopens the gate.
+- **Evidence or refusal.** Requirements must quote the file and line they come from. Reviews must cite lines that exist. Tests must name the case they implement. The server checks this by code, not by asking the model.
+- **Runs your tests.** node --test, Vitest, Jest, Playwright, pytest, Maven, Gradle and dotnet test, from an allowlist, without a shell, after you consent to the exact command.
+- **Live dashboard.** Gates, requirements, cases, traceability, results, defects, evidence and activity. Edit and save documents from the page; download the run as a ZIP.
+- **Audit trail.** A hash-chained ledger, a per-run progress log of every tool call, and a SHA-256 integrity block at sign-off.
+- **Any client, any OS.** One `npx` command, no clone, no build. Per-tool approve or block in every client. macOS, Windows and Linux, tested in CI.
+
 | | |
 |---|---|
-| Protocol | MCP 2026-07-28 over stdio. 2025-era clients are served too. TypeScript SDK v2 |
 | Install | `npx -y github:sarveshtalele/agentic-qe-mcp`: no clone, no build |
 | Tools | 19: lifecycle, analysis, build, release, dashboard ([reference](docs/tools.md)) |
-| Prompts | 23: `qe-<phase>` for each plugin command, `agent-<name>` for each plugin agent |
-| Skills | 11 plugin skills through the MCP skills extension, with their 15 scripts bundled to run with plain `node` |
-| Outputs | `qe-output/<app>/NN-phase/<doc>.json` + `.md`, ledger, coverage map, per-run progress log |
-| Dashboard | The plugin's dashboard: gates, documents, requirements, cases, traceability, results, defects, evidence, activity; edit and save documents; ZIP download |
-| Runners | node --test, Vitest, Jest, Playwright, pytest, Maven, Gradle, dotnet test |
-| Requires | Node.js 22 or later and Git, on macOS, Windows or Linux |
-
-## Quick start
-
-1. Install Node.js 22 or later and Git. Check with `node -v`.
-2. Make sure Git can read the repository (it is private): run `gh auth login`, then `gh auth setup-git`.
-3. Open a terminal in the project you want to test and add the server to Claude Code:
-   ```bash
-   claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- npx -y github:sarveshtalele/agentic-qe-mcp
-   ```
-   For another client, see [Claude Desktop](#claude-desktop), [Codex](#codex), [Antigravity](#antigravity) or [VS Code](#vs-code).
-4. Start Claude Code in that project and type `/mcp`. `agentic-qe` must show as connected, with 19 tools.
-5. Ask: *"Run qe_doctor"*, then *"Start an agentic-qe run called shop"*. Follow the [step-by-step guide](#step-by-step-guide).
+| Prompts | 23: `qe-<phase>` for each step, `agent-<name>` for each reviewer and specialist |
+| Skills | 11, served through the MCP skills extension, with 15 scripts that run with plain `node` |
+| Outputs | `qe-output/<app>/NN-phase/<doc>.json` + `.md`, ledger, coverage map, progress log |
+| Protocol | MCP 2026-07-28 over stdio (2025-era clients are served too), TypeScript SDK v2 |
+| Requires | Node.js 22 or later and Git |
 
 ## Contents
 
 - [Quick start](#quick-start)
+- [Installation](#installation)
 - [How it works](#how-it-works)
-- [Install](#install)
 - [Approve or block each tool](#approve-or-block-each-tool)
-- [Claude Code](#claude-code)
-- [Claude Desktop](#claude-desktop)
-- [Codex](#codex)
-- [Antigravity](#antigravity)
-- [VS Code](#vs-code)
+- Clients: [Claude Code](#claude-code) · [Claude Desktop](#claude-desktop) · [Codex](#codex) · [Antigravity](#antigravity) · [VS Code](#vs-code)
 - [Step-by-step guide](#step-by-step-guide)
 - [Outputs and progress logs](#outputs-and-progress-logs)
 - [Dashboard](#dashboard)
 - [Skills and their scripts](#skills-and-their-scripts)
+- [Troubleshooting](#troubleshooting)
 - [Configuration](#configuration)
 - [Rules and guardrails](#rules-and-guardrails)
 - [Repository layout](#repository-layout)
 - [Development](#development)
 - [Documentation](#documentation)
+
+## Quick start
+
+Five minutes, with Claude Code as the client. Each step is explained under [Installation](#installation).
+
+1. Install **Node.js 22+**, **Git** and the **GitHub CLI** ([how](#1-prerequisites)).
+2. Give Git access to the repository (it is private):
+   ```bash
+   gh auth login
+   ```
+   ```bash
+   gh auth setup-git
+   ```
+3. Check that the server downloads and runs. It prints the version:
+   ```bash
+   npx -y github:sarveshtalele/agentic-qe-mcp --version
+   ```
+4. In the project you want to test, add the server to Claude Code.
+
+   macOS and Linux:
+   ```bash
+   claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- npx -y github:sarveshtalele/agentic-qe-mcp
+   ```
+   Windows:
+   ```bash
+   claude mcp add --scope local --env AGENTIC_QE_MCP_SCOPE=local --transport stdio agentic-qe -- cmd /c npx -y github:sarveshtalele/agentic-qe-mcp
+   ```
+5. Start `claude` in that project and type `/mcp`: `agentic-qe` shows as connected with 19 tools. Then ask *"Start an agentic-qe run called shop"* and follow the [step-by-step guide](#step-by-step-guide).
+
+> **Do not run the server by hand to "start" it.** Your MCP client starts it and talks to it over stdin and stdout. Run in a terminal without arguments, it prints its help and exits. That is expected, not a hang.
+
+## Installation
+
+### 1. Prerequisites
+
+You need Node.js 22 or later (it brings `npm` and `npx`), Git, and the GitHub CLI for access to the private repository.
+
+| System | Install |
+|---|---|
+| Windows 10/11 | In PowerShell or cmd, run `winget install OpenJS.NodeJS.LTS`, `winget install Git.Git` and `winget install GitHub.cli`. Then **close and reopen the terminal** so `node`, `npx` and `git` are found. |
+| macOS | With [Homebrew](https://brew.sh): `brew install node git gh` |
+| Linux | Node with [nvm](https://github.com/nvm-sh/nvm): `nvm install 22`. Git and gh from your package manager, for example `sudo apt install git gh` |
+
+Check the versions:
+
+```bash
+node -v
+```
+
+```bash
+git --version
+```
+
+`node -v` must print `v22` or higher.
+
+### 2. Access to the repository
+
+The repository is private, so npx fetches it with Git as you. Sign in once with the GitHub CLI and let Git use that sign-in:
+
+```bash
+gh auth login
+```
+
+```bash
+gh auth setup-git
+```
+
+Check that Git can read the repository. It prints a list of commits and branches, without asking for a password:
+
+```bash
+git ls-remote https://github.com/sarveshtalele/agentic-qe-mcp.git
+```
+
+An SSH key on your GitHub account works too.
+
+### 3. Check the server
+
+```bash
+npx -y github:sarveshtalele/agentic-qe-mcp --version
+```
+
+The first run downloads the repository and its two runtime dependencies into the npm cache, which takes a little while. Later runs start at once. The server is already built (`build/` is committed, and CI checks that it matches the sources), so nothing compiles on your machine and you never clone the repository.
+
+Other commands:
+
+| Command | What it does |
+|---|---|
+| `npx -y github:sarveshtalele/agentic-qe-mcp --help` | Prints the help, with the line to add it to Claude Code |
+| `npx -y github:sarveshtalele/agentic-qe-mcp dashboard . 0` | Serves the dashboard for the current folder on a free port; stop with Ctrl+C |
+
+### 4. Add it to your client
+
+| Client | Section |
+|---|---|
+| Claude Code (CLI, desktop app, IDE extensions) | [Claude Code](#claude-code) |
+| Claude Desktop (chat app) | [Claude Desktop](#claude-desktop): one-click `.mcpb` extension |
+| Codex (CLI, IDE, app) | [Codex](#codex) |
+| Antigravity | [Antigravity](#antigravity) |
+| VS Code (Copilot Chat) | [VS Code](#vs-code) |
+
+**Windows.** Most clients start a server without a shell, and on Windows `npx` is a `.cmd` file that cannot start that way: the client reports `spawn npx ENOENT` or the server never connects. Use `cmd` as the command and put `/c npx` before the arguments. Each client section shows the Windows form. In JSON and TOML, write paths with forward slashes (`C:/Users/you/repo`) or doubled backslashes.
+
+### Versions and updates
+
+Without a tag you get the newest commit on `main`. To fix the version, add a tag from the [releases](https://github.com/sarveshtalele/agentic-qe-mcp/releases), for example `github:sarveshtalele/agentic-qe-mcp#v0.2.1`, in the client's command. To update, change the tag and restart the client.
 
 ## How it works
 
@@ -69,38 +172,6 @@ flowchart LR
 4. Approval is recorded in a hash-chained ledger with a fingerprint of the approved documents. A later edit reopens the gate.
 
 See [docs/architecture.md](docs/architecture.md) for the diagrams.
-
-## Install
-
-Every client starts the server the same way, straight from GitHub:
-
-```bash
-npx -y github:sarveshtalele/agentic-qe-mcp
-```
-
-npx downloads the repository once, installs its two runtime dependencies and keeps it in the npm cache. The server is already built (`build/` is committed and CI checks it matches the sources), so nothing compiles on your machine. You never clone the repository.
-
-**Access.** The repository is private. npx fetches it with Git, so Git must reach GitHub as you. Do one of these once:
-
-```bash
-gh auth login
-```
-
-```bash
-gh auth setup-git
-```
-
-Or add an SSH key to your GitHub account. To check access, run `git ls-remote https://github.com/sarveshtalele/agentic-qe-mcp.git`.
-
-**Pin a version.** Add a tag: `github:sarveshtalele/agentic-qe-mcp#v0.2.0`. Without a tag you get the default branch.
-
-**Check it.** This starts only the dashboard for the current folder and prints its link (stop it with Ctrl+C):
-
-```bash
-npx -y github:sarveshtalele/agentic-qe-mcp dashboard . 0
-```
-
-**Windows.** Most clients start a server without a shell, and `npx` on Windows is a `.cmd` file, which cannot start that way. On Windows, use `cmd` as the command and put `/c npx` in front of the arguments. Each client section below shows the Windows form. In JSON and TOML, write paths with forward slashes (`C:/Users/you/repo`) or doubled backslashes. pytest runs as `python -m pytest`. Maven and Gradle run through their `.cmd` and `.bat` files.
 
 ## Approve or block each tool
 
@@ -238,7 +309,7 @@ approval_mode = "auto"
 ```
 
 - Codex does not set `CLAUDE_PROJECT_DIR`. Pass the repository as each tool's `root` argument, or set `QE_ROOT` in `env` (or `cwd`) in a project's `.codex/config.toml`.
-- Gate approvals need a client that shows MCP elicitation forms. If the client cannot show them, the gate tools refuse.
+- Gate approvals, consent and sign-off need a client that shows MCP elicitation forms. Without them, those steps wait and nothing is approved.
 
 Check with `codex mcp list`.
 
@@ -416,6 +487,24 @@ node assets/skills/designing-test-cases/scripts/check-confidence.mjs qe-output/s
 
 The plugin scripts that read the plugin's own run layout are not shipped. The server does that work itself: `check-gate` is the `qe_gate_check` tool, and the dashboard library is `qe_dashboard`. `npm run skills` copies the skills again from a plugin checkout (`PLUGIN_DIR`, default `..`).
 
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Run in a terminal, the server prints its help and exits (older versions printed `running on stdio` and seemed to hang) | Expected. It is an MCP server: your client starts it and talks to it over stdin. Add it to a client ([Installation](#4-add-it-to-your-client)) instead of running it by hand. |
+| `'npx' is not recognized` or `command not found: npx` | Node.js is not installed, or the terminal was opened before the install. Install Node.js 22+ and open a new terminal. |
+| `agentic-qe-mcp needs Node.js 22 or later` | Your client found an older Node. Update Node, or point the client's `command` at the full path of Node 22's `npx`. |
+| `npm error code 128`, `Repository not found`, `Permission denied (publickey)` or a password prompt | Git cannot read the private repository. Run `gh auth login` and `gh auth setup-git`, then check with `git ls-remote https://github.com/sarveshtalele/agentic-qe-mcp.git`. |
+| Windows: `spawn npx ENOENT`, or the client shows the server as failed | Use `cmd` as the command and `/c npx -y github:sarveshtalele/agentic-qe-mcp` as the arguments (see each client section). |
+| The client times out on the first start | The first start downloads the package. Run `npx -y github:sarveshtalele/agentic-qe-mcp --version` once to fill the cache, or raise the start-up timeout (Codex: `startup_timeout_sec`). |
+| `qe_tests_execute` times out | Raise the client's tool timeout to 900 s: Claude Code `"timeout": 900000` (ms), Codex `tool_timeout_sec = 900`, Antigravity `"timeoutSeconds": 900`. |
+| A gate, consent or sign-off step never shows a form | The client does not support MCP elicitation forms, so the step waits for an answer that cannot come and nothing is approved. Use a client that shows them, such as Claude Code. |
+| The tools work on the wrong folder | Set `QE_ROOT` to the repository (Claude Desktop, Antigravity, Codex), or pass `root` to the tool. Claude Code uses the project you opened. |
+| The dashboard port is in use | It tries the next 10 ports. Pass `0` as the port, or set `AGENTIC_QE_MCP_DASHBOARD_PORT`. |
+| `the ledger is not trusted` | A file under `qe-output/<app>/` that the server owns was changed by hand. Gate approvals are ignored until it is restored, for example from Git. |
+
+Still stuck? Run `qe_doctor` from your client and open an [issue](https://github.com/sarveshtalele/agentic-qe-mcp/issues) with its output and your client, OS and Node version.
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -470,7 +559,7 @@ npm test
 npm run test:e2e
 ```
 
-- `npm test` builds the server, then runs the node:test suites (20 tests named after the spec ids).
+- `npm test` builds the server, then runs the node:test suites (21 tests named after the spec ids).
 - `npm run test:e2e` runs the dashboard tests in Playwright (Chromium). It needs a free local port.
 - `npm run docs` regenerates [docs/tools.md](docs/tools.md) from the built server.
 - `npm run skills` copies the skills from a plugin checkout and bundles their scripts.
@@ -491,4 +580,6 @@ The code follows [specs/SPEC.md](specs/SPEC.md). Change the spec first, then the
 | [specs/SPEC.md](specs/SPEC.md) | The specification, requirement by requirement |
 | [specs/mapping.md](specs/mapping.md) | How each plugin command, hook, agent and skill maps to the server |
 | [CHANGELOG.md](CHANGELOG.md) | Changes per version |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Set up, work on and release the server |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 | [progress.md](progress.md) | Build log |

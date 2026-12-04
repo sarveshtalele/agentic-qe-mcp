@@ -5,6 +5,14 @@
 -->
 # Changelog
 
+## 0.2.1 (2026-12-04)
+
+- Run by a person in a terminal, the server prints its help and exits instead of waiting silently on stdin, which looked like a hang on Windows. MCP clients pipe stdin, so they are not affected.
+- `--version` and `--help`, and a clear message when Node.js is older than 22.
+- README: prerequisites for Windows, macOS and Linux, a repository-access check, troubleshooting, CONTRIBUTING and SECURITY.
+- CI: the Windows path test, artifact quota, actions v5.
+- Dashboard: phase cards list the files the server writes; the editor preview hides the metadata comment.
+
 ## 0.2.0 (2026-12-04)
 
 - Install with `npx -y github:sarveshtalele/agentic-qe-mcp`: the compiled server in `build/` is committed, so nothing builds on the user's machine. CI checks that `build/` matches the sources and that a packed install lists the tools.
