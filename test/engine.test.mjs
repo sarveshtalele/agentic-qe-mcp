@@ -105,3 +105,20 @@ test("SPEC-074: a skill's action runs through skill_run", async () => {
   assert.notEqual(r.isError, true, r.text);
   assert.match(r.text, /G0 APPROVED/);
 });
+
+test("docs/extending.md: the example extra folder loads and its scripts run", async () => {
+  const { loadSkills, runScript, PACKAGE_DIR } = await import("../build/engine/skills.js");
+  const { loadWorkflows } = await import("../build/engine/workflow.js");
+  const ex = join(dirname(fileURLToPath(import.meta.url)), "..", "examples", "extra");
+  const skills = loadSkills([PACKAGE_DIR, ex]);
+  const s = skills.get("todo-scan");
+  assert.equal(s?.source, "extra");
+  assert.deepEqual(s.readOnlyScripts, ["scan"]);
+  assert.ok(loadWorkflows([PACKAGE_DIR, ex], skills).has("todo-check"));
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src", "a.js"), "// TODO: cover the empty cart\n");
+  const r = await runScript(root, s, "scan", ["src"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.json.count, 1);
+});
+

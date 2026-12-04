@@ -1,0 +1,6 @@
+{
+  "description": "Example hooks. They run in addition to the server's own hooks.",
+  "hooks": {
+    "script.before": [{ "module": "./only-src.mjs" }]
+  }
+}

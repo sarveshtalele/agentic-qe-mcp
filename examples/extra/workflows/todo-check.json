@@ -1,0 +1,8 @@
+{
+  "name": "todo-check",
+  "description": "Example workflow: save the TODO report, then approve Gate 1. Needs a run started with the qe-start skill.",
+  "steps": [
+    { "id": "todos", "title": "Save the TODO report", "skill": "todo-scan", "script": "save", "scriptArgs": ["{app}", "src"], "done": { "doc": "app.todo-report" } },
+    { "id": "requirements-gate", "title": "Approve the requirements", "gate": 1 }
+  ]
+}

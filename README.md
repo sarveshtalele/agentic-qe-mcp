@@ -252,6 +252,16 @@ See [docs/architecture.md](docs/architecture.md) for the diagrams.
 
 ## Add your own skills, hooks and workflows
 
+**Step-by-step guide: [docs/extending.md](docs/extending.md).** It walks through adding a skill, running it with `skill_run`, adding a hook and a workflow, changing the shipped ones, and adding a new action in code. A working example (a skill with two scripts, a hook and a workflow) is in [examples/extra/](examples/extra/).
+
+In short:
+
+1. Make a folder with `skills/`, `hooks/`, `workflows/` and `agents/` as needed (layout below).
+2. Set `AGENTIC_QE_MCP_EXTRA_DIR` to its absolute path in the server's `env`, and restart the server.
+3. Check with `skill_list` (and `workflow_list`).
+4. Run a skill: `skill_run {skill}` for its instructions, `{skill, script, args}` to run a script, `{skill, app, input}` to run its action. Run a workflow with `workflow_next` until it is complete.
+5. To change a shipped skill or workflow, copy it into your folder under the same name and edit the copy.
+
 Put them in a folder and point the server at it with `AGENTIC_QE_MCP_EXTRA_DIR=<folder>`. The folder has the same layout as the package; a skill there with a package skill's name replaces it. The server checks every file at start and refuses to start on a broken one, so mistakes show up at once, not mid-run.
 
 ```text
@@ -613,6 +623,7 @@ Still stuck? Run `qe_doctor` from your client and open an [issue](https://github
 | `QE_ROOT` | `CLAUDE_PROJECT_DIR`, then the working folder | Repository under test, when a tool gets no `root` |
 | `AGENTIC_QE_MCP_SCOPE` | `project` | Where progress logs go: `user`, `project` or `local` |
 | `AGENTIC_QE_MCP_DASHBOARD_PORT` | `4180` | First port the dashboard tries (then the next 10). `0` picks a free one |
+| `AGENTIC_QE_MCP_EXTRA_DIR` | none | Absolute path of a folder with your own skills, hooks, workflows and agents ([docs/extending.md](docs/extending.md)) |
 | `AGENTIC_QE_MCP_LEDGER_KEY` | none | Adds an HMAC to every ledger entry. Keep the key outside the repository |
 
 ## Rules and guardrails
@@ -643,10 +654,11 @@ skills/               26 skills: SKILL.md and bundled scripts from the plugin (n
 agents/               the 9 agents (become agent-<name> prompts)
 hooks/                hooks.json and hook modules (no-secrets, ledger)
 workflows/            qe-lifecycle.json
+examples/extra/       an example extra folder: a skill with scripts, a hook and a workflow (docs/extending.md)
 scripts/              tools-doc, sync-skills, pack-mcpb, call (run one tool from the shell)
 test/                 node:test suites (stdio, progress, portability, package) and Playwright (dashboard)
 specs/                the specification and the plugin-to-server mapping
-docs/                 architecture, security, generated tool reference
+docs/                 architecture, security, extending guide, generated tool reference
 .github/workflows/    CI on macOS, Windows and Linux; release with the .mcpb attached
 ```
 
@@ -681,6 +693,7 @@ The code follows [specs/SPEC.md](specs/SPEC.md). Change the spec first, then the
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Context, components, lifecycle, gate approval sequence, data layout, dashboard, install scopes |
 | [docs/security.md](docs/security.md) | Rules and guardrails, run limits, audit, rules for the model |
+| [docs/extending.md](docs/extending.md) | Step-by-step: add a skill, run it, add hooks and workflows, change the shipped ones, add an action |
 | [docs/tools.md](docs/tools.md) | Every tool, action, skill, prompt and resource (generated) |
 | [specs/SPEC.md](specs/SPEC.md) | The specification, requirement by requirement |
 | [specs/mapping.md](specs/mapping.md) | How each plugin command, hook, agent and skill maps to the server |
